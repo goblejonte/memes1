@@ -1,0 +1,6 @@
+{
+  "name": "MEME.COM",
+  "description": "MEME.COM is a dark, purple-accented mobile video-only meme feed. Watch short funny videos by category, follow creators, like, share, upload clips up to 60 seconds, and advertise on creator videos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

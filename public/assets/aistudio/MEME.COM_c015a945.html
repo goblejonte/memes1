@@ -1,0 +1,187 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>MEME.COM</title>
+<meta name="claude:search" content="MEME.COM is a dark, purple-accented mobile video-only meme feed. Watch short funny videos by category, follow creators, like, share, upload clips up to 60 seconds, and sit through skippable video ads. Similar to TikTok or YouTube Shorts.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#0b0d14;--tx:#fff;--mu:#a9adbb;--p:#6d28d9;--p2:#7c3aed;--cd:#171a26;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b0d14}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif;display:flex;justify-content:center}
+#app{width:100%;max-width:520px;padding:0 14px 40px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;align-items:center;padding:10px 0;gap:14px}
+.logo{font-weight:900;font-size:27px;flex:1;letter-spacing:-1px}.logo b{color:#7c3aed}
+.ic{width:30px;height:30px;position:relative}.ic svg,.sv{width:100%;height:100%;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cam{background:var(--p2);border-radius:14px;width:46px;height:42px;display:grid;place-items:center}.cam svg{width:26px;fill:#fff;stroke:none}
+.bd{position:absolute;top:-6px;right:-8px;background:#ef4444;border-radius:9px;font-size:12px;font-weight:700;min-width:18px;height:18px;display:grid;place-items:center}
+.cat{font-weight:700;font-size:17px;margin:14px 0 8px;text-transform:uppercase}
+.th{position:relative;border-radius:16px;overflow:hidden;aspect-ratio:16/7;cursor:pointer;background:#222}.th canvas{width:100%;height:100%;display:block}
+.dur{position:absolute;left:8px;top:8px;background:#000a;border-radius:14px;padding:3px 9px;font-size:13px;font-weight:600}
+.pl{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#0009;display:grid;place-items:center}.pl:after{content:"";border-left:16px solid #fff;border-top:10px solid transparent;border-bottom:10px solid transparent;margin-left:4px}
+.adi{position:absolute;right:8px;top:8px;width:30px;height:30px;border-radius:50%;background:#000a;display:grid;place-items:center;font-size:22px}
+.cr{display:flex;align-items:center;gap:10px;margin-top:8px}.av{width:46px;height:46px;border-radius:50%;border:2px solid var(--p2);display:grid;place-items:center;font-size:25px;background:#2a2d3d;flex:none;cursor:pointer}
+.ci{flex:1;min-width:0;cursor:pointer}.ci b{display:block}.ci small{color:var(--mu)}
+.v{color:#3b82f6}.fb{background:var(--p2);border-radius:12px;padding:10px 16px;font-weight:600;white-space:nowrap}.fb.on{background:#2a2d3d}
+.ti{font-weight:600;font-size:18px;margin:8px 0}.er{display:flex;gap:26px;color:#ddd;align-items:center;padding-bottom:12px;border-bottom:1px solid #1e2130}.er button{display:flex;gap:7px;align-items:center}
+.red{color:#ef4444}.mo{position:fixed;inset:0;background:#000d;z-index:20;display:flex;justify-content:center;overflow:auto}
+.sh{background:var(--bg);width:100%;max-width:520px;min-height:100%;padding:14px;position:relative}
+.tabs{display:flex;border-bottom:1px solid #222}.tabs button{flex:1;padding:12px;color:var(--mu)}.tabs .a{color:#fff;border-bottom:3px solid var(--p2)}
+.gr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.gr .th{aspect-ratio:3/4}
+.gr .dur{font-size:11px;padding:2px 6px}.gr .st{position:absolute;bottom:6px;left:6px;right:6px;display:flex;justify-content:space-between;font-size:12px}
+input,textarea,select{width:100%;background:var(--cd);border:1px solid #2a2d3d;border-radius:12px;color:#fff;padding:12px;font:inherit;margin:6px 0}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0}.stage{position:relative;background:#000;border-radius:14px;overflow:hidden}
+.stage video,.stage canvas{width:100%;display:block;max-height:60vh;background:#000;object-fit:contain}
+.bar{height:5px;background:#333;border-radius:3px;margin:10px 0}.bar i{display:block;height:100%;width:0;background:var(--p2);border-radius:3px}
+.ad{position:absolute;inset:0;background:linear-gradient(135deg,#f59e0b,#be123c);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;animation:pu 1.2s infinite alternate}
+@keyframes pu{to{filter:brightness(1.2)}}.ad h2{font-size:30px;margin:4px}.ad .tg{position:absolute;left:10px;top:10px;background:#000a;padding:3px 8px;border-radius:6px;font-size:12px}
+.ad .sk{position:absolute;right:10px;bottom:10px;background:#000b;border:1px solid #fff8;border-radius:8px;padding:8px 12px}
+.big{width:96px;height:96px;font-size:52px;border-radius:50%;border:3px solid var(--p2);display:grid;place-items:center;background:#2a2d3d}
+.x{position:absolute;right:12px;top:12px;font-size:26px}.mu{color:var(--mu)}.sp{height:1px}
+</style></head><body><div id="app"><header><div class="logo">MEME<b>.COM</b></div>
+<button class="ic" data-a="notif"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></svg><span class="bd" id="bd"></span></button>
+<button class="ic" data-a="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg></button>
+<button class="cam" data-a="menu" aria-label="Video menu"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="M17 10l5-3v10l-5-3z"/></svg></button></header>
+<main id="feed"></main><div class="sp" id="end"></div></div><div id="mo"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>n>=1e6?(n/1e6).toFixed(1).replace('.0','')+'M':n>=1e3?(n/1e3).toFixed(1).replace('.0','')+'K':''+n;
+const CATS=[['AI & LIFE','😹',['#d4a373','#5b3a1a'],'GOOD VIBES ONLY!',['Stay Happy Always 😂','Robot Roommate 🤖','AI Wrote My Text 😅']],
+['RELATABLE MODERN LIFE','👶',['#60a5fa','#bfdbfe'],'MONDAY AGAIN?',['Monday Mood 😂','Battery at 1% 🔋','Email Said "Quick Call" 😩']],
+['FUNNY SHORTS','🐶',['#84cc16','#365314'],'LIKE A BOSS',['Like a Boss 😎','Have Fun! 🐕','Zoomies Level 100 💨']],
+['CULTURE & TRENDS','🤣',['#a3a380','#4d7c0f'],'BEST MEME EVER!',['Best Meme Ever 😂','Trend Check 📈','Everyone Does This 🔥']],
+['GAMING MEME','😼',['#3b2fd0','#1e1b6e'],'PRO GAMER',['Pro Gamer 😎','Lag Won Again 🎮','One More Round 🕹️']],
+['ANIMAL MEMES','🦁',['#fb923c','#7c2d12'],'ANIMAL ENERGY',['Cat vs Cucumber 🥒','Duck Has Opinions 🦆','Judging You 🐈']],
+['RELATIONSHIP MEMES','💔',['#f472b6','#831843'],'WE NEED TO TALK',['Who Texts First? 📱','Dinner Debate 🍕','Typing... 💬']],
+['AFRICAN MEMES','🌍',['#16a34a','#facc15'],'ONLY IN AFRICA',['Mama Said No 😂','Matatu Vibes 🚌','Network Loading... 📶']],
+['SPORTS MEMES','⚽',['#0ea5e9','#0c4a6e'],'WHAT A GOAL!',['Referee Why? 🟨','Offside Again 🚩','Fan Reactions 😱']],
+['WORK & BUSINESS MEMES','💼',['#64748b','#0f172a'],'MEETING AGAIN?',['Could Be an Email 📧','Friday 4:59 PM ⏰','Boss Mode 😤']],
+['CELEBRITY MEMES','⭐',['#a855f7','#4c1d95'],'RED CARPET FAIL',['Star Slip 😂','Awkward Interview 🎤','Plot Twist 🎬']],
+['TRENDING MEMES','🔥',['#ef4444','#7f1d1d'],'TRENDING NOW',['Viral in 5 Min 🚀','Everybody Is Doing It 💃','You Laughed 😆']]];
+const USERS=[['FunnyKing','😹',12500,'Making you laugh, one meme at a time! 😎'],['LaughMaster','👶',8700,'Daily dose of giggles'],['BossDog','🐶',15200,'Living like a boss'],['MemeLord','🤣',10800,'Culture, trends, chaos'],['GamerTom','😼',9600,'Rage quit champion'],['AfroJokes','🌍',22300,'Funny from Nairobi to Lagos']];
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const V=[];CATS.forEach((c,ci)=>c[4].forEach((t,k)=>{const id=V.length+1;V.push({id,u:(ci+k)%6,t,c:ci,dur:[60,45,30,52,38][id%5],views:Math.floor(3000+rnd()*13000),likes:Math.floor(800+rnd()*2600),shares:Math.floor(300+rnd()*700),text:c[3]})}));
+const ADS=[{n:'Jumia',tag:'Shop smart. Delivered fast.',e:'🛍️',dur:8,skip:3},{n:'Safaricom',tag:'Be Limitless.',e:'📶',dur:6,skip:0},{n:'Tusker',tag:'Enjoy responsibly.',e:'🍺',dur:7,skip:4}];
+let S={me:null,f:[],l:[],vw:[],n:[],ad:{imp:0,done:0,skip:0}};try{Object.assign(S,JSON.parse(localStorage.getItem('mc')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('mc',JSON.stringify(S))}catch(e){}};
+const NOTIFS=[['FunnyKing','started following you'],['LaughMaster','liked your video'],['MemeLord','shared your video']];
+const ME=()=>S.me&&{name:S.me,av:'🙂',base:0};
+const all=()=>V.concat(UP);let UP=[];
+const U=u=>typeof u==='number'?{k:'u'+u,name:USERS[u][0],av:USERS[u][1],base:USERS[u][2],bio:USERS[u][3]}:{k:'me:'+u,name:u,av:'🙂',base:0,bio:(u===S.me&&S.bio)||'New creator on MEME.COM'};
+const fol=k=>S.f.includes(k),followers=u=>U(u).base+(fol(U(u).k)?1:0);
+const liked=id=>S.l.includes(id),likeN=v=>v.likes+(liked(v.id)?1:0);
+const vOf=id=>all().find(v=>v.id==id);
+function draw(c,v,t,big){const x=c.getContext('2d'),w=c.width,h=c.height,k=CATS[v.c]||CATS[11],g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,k[2][0]);g.addColorStop(1,k[2][1]);x.fillStyle=g;x.fillRect(0,0,w,h);
+x.font=h*.62+'px serif';x.textBaseline='middle';x.fillText(k[1],w*.04,h*.5+Math.sin(t*4)*h*.04);
+x.font='900 '+h*.16+'px Impact,Arial Black,sans-serif';x.textAlign='center';x.lineWidth=h*.025;x.strokeStyle='#000';x.fillStyle=big?'#ffe600':'#fff';
+const words=(v.text||v.t).split(' ');for(let i=0;i<words.length;i++){const y=h*(.5+(i-(words.length-1)/2)*.19),px=w*.7;x.strokeText(words[i],px,y);x.fillText(words[i],px,y)}x.textAlign='left'}
+function thumb(v){const c=document.createElement('canvas');c.width=640;c.height=280;if(v.thumb){const i=new Image();i.onload=()=>{c.getContext('2d').drawImage(i,0,0,640,280)};i.src=v.thumb}else draw(c,v,0,0);return c}
+const mmss=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function card(v,i){const u=U(v.u),d=document.createElement('div');d.innerHTML=`<div class="cat">${esc((CATS[v.c]||['TRENDING MEMES'])[0])}</div><div class="th" data-a="play" data-id="${v.id}"><span class="dur">⏱ ${mmss(v.dur)}</span><span class="pl"></span><span class="adi" data-a="adinfo" title="Sponsored">+</span></div>
+<div class="cr"><div class="av" data-a="prof" data-u="${esc(u.k)}">${u.av}</div><div class="ci" data-a="prof" data-u="${esc(u.k)}"><b>${esc(u.name)} <span class="v">✔</span></b><small>${fmt(followers(v.u))} Followers</small></div><button class="fb ${fol(u.k)?'on':''}" data-a="follow" data-u="${esc(u.k)}">${fol(u.k)?'Following':'＋ Follow'}</button></div>
+<div class="ti">${esc(v.t)}</div><div class="er"><span>📊 ${fmt(v.views)}</span><button data-a="like" data-id="${v.id}"><span class="red">${liked(v.id)?'❤️':'🤍'}</span> ${fmt(likeN(v))}</button><button data-a="share" data-id="${v.id}">↗ ${fmt(v.shares)}</button></div>`;d.querySelector('.th').prepend(thumb(v));return d}
+let order=[],pos=0;const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function more(n=6){const f=$('#feed');for(let i=0;i<n;i++){if(pos>=order.length){order=shuffle(all().map(v=>v.id).filter(id=>!order.slice(-5).includes(id)));pos=0}f.append(card(vOf(order[pos++])))}}
+new IntersectionObserver(e=>e[0].isIntersecting&&more(),{rootMargin:'800px'}).observe($('#end'));
+const mo=(h,cl)=>{$('#mo').innerHTML=`<div class="mo"><div class="sh">${h}<button class="x" data-a="close">✕</button></div></div>`};
+const close=()=>{stopP();$('#mo').innerHTML='';location.hash=''};
+const need=()=>{if(S.me)return 0;auth();return 1};
+function auth(){mo(`<h2>Sign in to MEME.COM</h2><p class="mu">Pick a username. You get a creator profile automatically.</p><input id="un" placeholder="username" maxlength="20"><button class="fb" style="width:100%" data-a="login">Sign up / Login</button>`)}
+function badge(){const n=S.n.length<3?3-S.n.length:0;$('#bd').textContent=n||'';$('#bd').style.display=n?'':'none'}
+function refresh(){document.querySelectorAll('#feed>div').forEach((d,i)=>{});const f=$('#feed'),keep=f.children.length;f.innerHTML='';const p=pos;pos=Math.max(0,p-keep);more(keep)}
+function toggleFollow(k){if(need())return;if(k==='me:'+S.me)return;fol(k)?S.f=S.f.filter(x=>x!==k):S.f.push(k);save()}
+function share(id){const url=location.href.split('#')[0]+'#v'+id,t=encodeURIComponent('Watch this on MEME.COM 😂 '+url);mo(`<h3>Share video</h3><div class="row"><a class="fb" href="https://wa.me/?text=${t}" target="_blank">WhatsApp</a><a class="fb" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank">Facebook</a><button class="fb" data-a="copy" data-url="${esc(url)}">Copy link</button></div><p class="mu" style="word-break:break-all">${esc(url)}</p>`);const v=vOf(id);v.shares++}
+function profile(k){const u=k.startsWith('u')&&!k.startsWith('me')?+k.slice(1):k.slice(3),p=U(u),vs=all().filter(v=>(typeof u==='number'?v.u===u:v.uname===u)),tl=vs.reduce((a,v)=>a+likeN(v),0);
+mo(`<div class="row"><div class="big">${p.av}</div><div style="flex:1"><h2 style="margin:0">${esc(p.name)} <span class="v">✔</span></h2><div class="mu">${fmt(followers(u))} Followers · ${p.name===S.me?S.f.length:328} Following</div><div class="mu">${vs.length} videos · ${fmt(tl)} likes</div></div></div><p>${esc(p.bio)}</p>${p.name===S.me?'':`<button class="fb ${fol(p.k)?'on':''}" data-a="follow" data-u="${esc(p.k)}" data-pr="1" style="width:100%">${fol(p.k)?'Following':'＋ Follow'}</button>`}
+<div class="tabs"><button class="a" data-a="tab" data-t="v" data-k="${esc(k)}">▶ Videos</button><button data-a="tab" data-t="l" data-k="${esc(k)}">♥ Likes</button><button data-a="tab" data-t="a" data-k="${esc(k)}">ⓘ About</button>${p.name===S.me?`<button data-a="tab" data-t="w" data-k="${esc(k)}">💰 Wallet</button>`:''}</div><div id="tb">${grid(vs)}</div>`);window._pv=vs}
+const grid=vs=>vs.length?`<div class="gr">${vs.map(v=>`<div class="th" data-a="play" data-id="${v.id}" id="g${v.id}"><span class="dur">⏱ ${mmss(v.dur)}</span><span class="pl"></span><div class="st"><span>📊 ${fmt(v.views)}</span><span class="red">♥ ${fmt(likeN(v))}</span></div></div>`).join('')}</div>`:'<p class="mu">No videos yet.</p>';
+function paintGrid(){document.querySelectorAll('.gr .th').forEach(d=>{const v=vOf(d.dataset.id);if(v&&!d.querySelector('canvas')){const c=thumb(v);c.style.cssText='width:100%;height:100%;object-fit:cover';d.prepend(c)}})}
+/* PLAYER */
+let P=null;function stopP(){if(P){P.run=false;if(P.vid){P.vid.pause()}P=null}}
+function play(id){stopP();const v=vOf(id);if(!v)return;if(!S.vw.includes(id)){S.vw.push(id);v.views++;save()}location.hash='v'+id;const u=U(v.u);
+mo(`<div class="row"><div class="av" data-a="prof" data-u="${esc(u.k)}">${u.av}</div><div class="ci" data-a="prof" data-u="${esc(u.k)}"><b>${esc(u.name)} <span class="v">✔</span></b><small>@${esc(u.name.toLowerCase())}</small></div><button class="fb ${fol(u.k)?'on':''}" data-a="follow" data-u="${esc(u.k)}" data-pl="1">${fol(u.k)?'Following':'＋ Follow'}</button></div>
+<div class="stage" id="st" data-a="tog"></div><div class="bar"><i id="pb"></i></div><div class="row"><b style="flex:1">${esc(v.t)}</b><span class="mu" id="tm"></span></div>
+<div class="er" style="border:0"><button data-a="like" data-id="${id}" data-pl="1"><span class="red">${liked(id)?'❤️':'🤍'}</span> <span id="ln">${fmt(likeN(v))}</span></button><button data-a="share" data-id="${id}">↗ Share</button><button data-a="replay">↺ Replay</button><button data-a="next" style="margin-left:auto">Next ⏭</button></div>`);
+P={v,run:true,pl:true,clock:0,ad:null,adDone:false,last:performance.now()};const st=$('#st');
+if(v.file){const e=document.createElement('video');e.src=v.url;e.playsInline=true;st.append(e);P.vid=e;e.play().catch(()=>{})}
+else{const c=document.createElement('canvas');c.width=640;c.height=360;st.append(c);const e=document.createElement('video');e.muted=true;e.playsInline=true;e.srcObject=c.captureStream(30);e.style.display='none';st.append(e);e.play().catch(()=>{});P.cv=c;P.vid=e}
+requestAnimationFrame(tick)}
+function tick(ts){if(!P||!P.run)return;const dt=(ts-P.last)/1000;P.last=ts;const v=P.v;
+if(P.ad){P.ad.t+=dt;const r=Math.max(0,Math.ceil(P.ad.a.dur-P.ad.t)),sk=P.ad.a.skip;$('#cd').textContent='Ad · '+r+'s';const b=$('#sk');if(b){b.textContent=sk&&P.ad.t>=sk?'Skip Ad ⏭':sk?'Skip in '+Math.ceil(sk-P.ad.t):'Not skippable';b.dataset.ok=sk&&P.ad.t>=sk?1:''}if(P.ad.t>=P.ad.a.dur)endAd(0)}
+else if(P.pl){if(v.file)P.clock=P.vid.currentTime;else P.clock+=dt;if(P.cv)draw(P.cv,v,P.clock,1);
+if(!P.adDone&&P.clock>=3){startAd()}
+if(P.clock>=v.dur||(v.file&&P.vid.ended)){P.pl=false;P.vid.pause();P.clock=v.dur}}
+const pb=$('#pb');if(pb){pb.style.width=Math.min(100,P.clock/v.dur*100)+'%';$('#tm').textContent=mmss(Math.floor(P.clock))+' / '+mmss(v.dur)}
+requestAnimationFrame(tick)}
+function startAd(){P.adDone=true;const own=S.ads.filter(x=>x.owner===U(P.v.u).k&&(x.left==null||x.left>0)),pool=own.length?own:ADS,a=pool[Math.floor(Math.random()*pool.length)];if(a.owner){a.imp++;if(a.left!=null)a.left--}P.ad={a,t:0};P.vid.pause();S.ad.imp++;save();const d=document.createElement('div');d.className='ad';d.dataset.a='none';d.innerHTML=`<span class="tg">Ad · ${esc(a.n)}</span>${a.img?`<img src="${a.img}" style="max-height:55%;max-width:90%;border-radius:10px">`:`<div style="font-size:60px">${a.e}</div>`}<h2>${esc(a.n)}</h2><div>${esc(a.tag)}</div><b id="cd"></b><button class="sk" id="sk" data-a="skip"></button>`;$('#st').append(d)}
+function endAd(skipped){const a=P.ad;if(skipped)S.ad.skip++;else S.ad.done++;save();P.ad=null;document.querySelector('.ad')?.remove();P.last=performance.now();if(P.pl)P.vid.play().catch(()=>{})}
+function next(){const c=all().filter(v=>v.id!==P.v.id);const m=c.filter(v=>v.c===P.v.c||fol(U(v.u).k));play((m.length?m:c)[Math.floor(Math.random()*(m.length||c.length))].id)}
+/* uploads */
+function upload(){if(need())return;mo(`<h3>Upload video</h3><input type="file" id="fl" accept="video/*"><input id="ut" placeholder="Title" maxlength="60"><select id="uc">${CATS.map((c,i)=>`<option value="${i}">${c[0]}</option>`).join('')}</select><textarea id="ud" placeholder="Short description" rows="2"></textarea><video id="pv" controls playsinline style="width:100%;border-radius:12px;display:none"></video><p id="um" class="mu">Max 60 seconds.</p><button class="fb" style="width:100%" data-a="publish">Publish</button>`);
+$('#fl').onchange=e=>{const f=e.target.files[0];if(!f)return;const p=$('#pv');p.src=URL.createObjectURL(f);p.style.display='block';p.onloadedmetadata=()=>{$('#um').textContent=p.duration>60.5?'Too long: '+Math.round(p.duration)+'s. Max is 60s.':'Duration '+Math.round(p.duration)+'s ✓'}}}
+function publish(){const f=$('#fl').files[0],p=$('#pv'),m=$('#um');if(!f||!p.duration)return m.textContent='Choose a valid video first.';if(p.duration>60.5)return m.textContent='Video exceeds 60 seconds.';if(f.size>200e6)return m.textContent='File over 200 MB.';if(!$('#ut').value.trim())return m.textContent='Add a title.';
+p.currentTime=Math.min(.5,p.duration/2);p.onseeked=()=>{const c=document.createElement('canvas');c.width=640;c.height=280;c.getContext('2d').drawImage(p,0,0,640,280);const id=1000+UP.length;UP.push({id,u:S.me,uname:S.me,t:$('#ut').value.trim(),c:+$('#uc').value,dur:Math.round(p.duration),views:0,likes:0,shares:0,file:1,url:p.src,thumb:c.toDataURL('image/jpeg',.7)});close();$('#feed').prepend(card(vOf(id)));scrollTo(0,0);toast('Posted to the public feed. It is also on your profile.')};p.onseeked=p.onseeked;m.textContent='Publishing…'}
+function search(){mo(`<input id="q" placeholder="Search creators, videos, categories" autofocus><div id="sr"></div>`);$('#q').oninput=e=>{const q=e.target.value.toLowerCase().trim();if(!q)return $('#sr').innerHTML='';const us=USERS.map((u,i)=>i).filter(i=>USERS[i][0].toLowerCase().includes(q)),vs=all().filter(v=>v.t.toLowerCase().includes(q)||(CATS[v.c]||[''])[0].toLowerCase().includes(q));
+$('#sr').innerHTML=us.map(i=>`<div class="row" data-a="prof" data-u="u${i}"><div class="av">${USERS[i][1]}</div><b>${USERS[i][0]}</b></div>`).join('')+grid(vs);paintGrid()}}
+function notif(){S.n=[0,1,2];save();badge();mo(`<h3>Notifications</h3>${NOTIFS.map(n=>`<div class="row"><div class="av">🔔</div><div><b>${n[0]}</b> ${n[1]}</div></div>`).join('')}<hr style="border-color:#222"><p class="mu">${S.me?`Signed in as <b>@${esc(S.me)}</b> · Ads: ${S.ad.imp} shown, ${S.ad.done} completed, ${S.ad.skip} skipped`:'Browsing as guest'}</p>${S.me?`<button class="fb" data-a="myprof">My profile</button> <button class="fb on" data-a="logout">Log out</button>`:'<button class="fb" data-a="authgo">Sign in</button>'}`)}
+S.pay=S.pay||[];S.ads=S.ads||[];S.w=S.w||{};S.tx=S.tx||[];S.plat=S.plat||0;const TILL='123456';
+const toast=m=>{const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#6d28d9;padding:12px 18px;border-radius:12px;z-index:50;max-width:90%;text-align:center';document.body.append(d);setTimeout(()=>d.remove(),4000)};
+const B='style="width:100%;margin:5px 0"';
+function menu(){mo(`<h3>MEME.COM</h3>${S.me?`<div class="row"><div class="av">🙂</div><b>@${esc(S.me)}</b></div><button class="fb on" data-a="myprof" ${B}>👤 My profile & wallet</button>`:`<button class="fb" data-a="authgo" ${B}>Register / Login</button>`}<button class="fb" data-a="upload" ${B}>🎬 Upload a meme</button><button class="fb on" data-a="settings" ${B}>⚙ Settings</button>`)}
+function settings(){if(need())return;mo(`<h3>Settings</h3><label class="mu">Bio</label><textarea id="bio" rows="2">${esc(S.bio||'')}</textarea><button class="fb" data-a="savebio">Save</button> <button class="fb on" data-a="logout">Log out</button><hr style="border-color:#222"><button class="fb on" data-a="admin">Admin: approve ad payments</button>`)}
+function walletHTML(){const k='me:'+S.me,b=S.w[k]||0,t=S.tx.filter(x=>x.k===k).reverse();return `<div style="background:var(--cd);border-radius:16px;padding:16px;margin-top:10px"><div class="mu">🔒 Private wallet, only you can see this</div><div style="font-size:34px;font-weight:800">KES ${b.toLocaleString()}</div><small class="mu">You earn 50% of every approved ad fee on your videos.</small></div>${t.map(x=>`<div class="row"><div style="flex:1">${esc(x.t)}<br><small class="mu">${esc(x.d)}</small></div><b style="color:#4ade80">+${x.a}</b></div>`).join('')||'<p class="mu">No earnings yet.</p>'}`}
+function adform(id){window._ad=id;const v=vOf(id);mo(`<h3>Advertise on this video</h3><p class="mu">"${esc(v.t)}" by @${esc(U(v.u).name)}. No account needed.</p><input id="an" placeholder="Business / advertiser name"><input id="at" placeholder="Ad message" maxlength="60"><input id="ap" placeholder="Your phone, 07XXXXXXXX"><label class="mu">Ad image</label><input type="file" id="ai" accept="image/*"><select id="ak"><option value="500">KES 500: 6s ad</option><option value="1000">KES 1,000: 10s ad, skippable</option><option value="2500">KES 2,500: 15s ad, skippable</option></select><div style="background:var(--cd);border-radius:12px;padding:12px;margin:8px 0">Pay by M-Pesa to <b>Till No. ${TILL}</b> (MEME.COM), then enter the confirmation code from the SMS.</div><input id="ac" placeholder="M-Pesa code, e.g. SJK3L9XYZ1"><p id="am" class="mu"></p><button class="fb" data-a="paysubmit" style="width:100%">Submit ad for approval</button>`)}
+function paySubmit(){const g=i=>$('#'+i).value.trim(),f=$('#ai').files[0],m=$('#am'),code=g('ac').toUpperCase();if(!g('an')||!g('at')||!f||!/^(\+?254|0)\d{9}$/.test(g('ap').replace(/\s/g,''))||!/^[A-Z0-9]{8,12}$/.test(code))return m.textContent='Fill every field: valid phone, image, and the M-Pesa code (8-12 characters).';if(S.pay.some(p=>p.code===code))return m.textContent='That M-Pesa code was already used.';
+const im=new Image();im.onload=()=>{const c=document.createElement('canvas'),s=Math.min(1,480/im.width);c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);const v=vOf(window._ad),amt=+g('ak');S.pay.push({adv:g('an'),text:g('at'),img:c.toDataURL('image/jpeg',.6),amt,code,owner:U(v.u).k,vt:v.t,dur:amt>=2500?15:amt>=1000?10:6,skip:amt>=1000?4:0,st:'pending'});save();mo('<h3>Submitted ✓</h3><p>Your ad goes live on this creator\'s videos once the payment is approved.</p>')};im.src=URL.createObjectURL(f)}
+function adminAsk(){mo(`<h3>Admin</h3><input id="pin" type="password" placeholder="Admin PIN (demo: 1234)"><button class="fb" data-a="adpin">Open</button>`)}
+function adminCheck(){if($('#pin').value!=='1234')return;adminList()}
+function adminList(){mo(`<h3>Ad payments</h3><p class="mu">Platform wallet: <b>KES ${S.plat.toLocaleString()}</b></p>${S.pay.map((p,i)=>`<div class="row" style="align-items:flex-start"><img src="${p.img}" style="width:70px;border-radius:8px"><div style="flex:1"><b>${esc(p.adv)}</b> KES ${p.amt}<br><small class="mu">${esc(p.code)} · on "${esc(p.vt)}" · ${p.st}</small></div>${p.st==='pending'?`<button class="fb" data-a="approve" data-i="${i}">Approve</button><button class="fb on" data-a="reject" data-i="${i}">✕</button>`:''}</div>`).join('')||'<p class="mu">No submissions.</p>'}`)}
+function decide(i,ok){const p=S.pay[i];if(!p||p.st!=='pending')return;if(!ok)p.st='rejected';else{p.st='approved';const h=p.amt/2;S.w[p.owner]=(S.w[p.owner]||0)+h;S.plat+=p.amt-h;S.tx.push({k:p.owner,t:'Ad fee from '+p.adv+' ('+p.code+')',a:h,d:new Date().toLocaleString()});S.ads.push({n:p.adv,tag:p.text,img:p.img,e:'📢',dur:p.dur,skip:p.skip,owner:p.owner,imp:0})}save();adminList()}
+/* ===== MOCK BACKEND: orders, M-Pesa, wallets (persisted in localStorage) ===== */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms)),rid=p=>p+Math.random().toString(36).slice(2,8).toUpperCase();
+S.orders=S.orders||[];S.log=S.log||[];S.w.platform=S.w.platform||0;
+const PK={500:{imp:250,dur:6,skip:0},1000:{imp:600,dur:10,skip:4},2500:{imp:1800,dur:15,skip:4}};
+const log=m=>{S.log=S.log.concat(new Date().toLocaleTimeString()+'  '+m).slice(-14);save();console.log('[mock API]',m)};
+const addTx=(k,type,a,ref,st='completed')=>{const t={id:rid('TX'),k,type,a,ref,st,d:new Date().toLocaleString()};S.tx.push(t);return t};
+const bal=k=>S.w[k]||0,PHONE=/^(\+?254|0)\d{9}$/;
+const API={
+ async createOrder(o){await sleep(500);const id=rid('MC-');S.orders.push({...o,id,st:'awaiting_payment',left:PK[o.amt].imp});log('POST /orders -> '+id+' (awaiting_payment)');return{ok:1,id}},
+ async stkPush(id){await sleep(700);const o=S.orders.find(x=>x.id===id);o.co=rid('ws_CO_');log('POST /mpesa/stkpush '+o.co+' to '+o.phone);return{ok:1,co:o.co}},
+ async mpesaCallback(co,code){await sleep(1200);const o=S.orders.find(x=>x.co===co);log('POST /mpesa/callback ResultCode='+code);if(code!==0)return{ok:0,msg:code===2001?'Wrong M-Pesa PIN. Try again.':'Payment cancelled.'};o.receipt=rid('MP');return API.settle(o.id)},
+ async tillClaim(id,c){await sleep(500);if(S.orders.some(x=>x.receipt===c))return{ok:0,msg:'That code was already used.'};const o=S.orders.find(x=>x.id===id);o.receipt=c;o.st='pending_review';log('POST /orders/'+id+'/till '+c+' (pending_review)');return{ok:1}},
+ settle(id){const o=S.orders.find(x=>x.id===id);if(!o||o.st==='paid')return{ok:1,o};o.st='paid';const h=o.amt/2;S.w[o.owner]=bal(o.owner)+h;S.w.platform=bal('platform')+o.amt-h;addTx(o.owner,'ad_earning',h,o.id);addTx('platform','commission',o.amt-h,o.id);S.ads.push({orderId:o.id,n:o.adv,tag:o.text,img:o.img,e:'📢',dur:PK[o.amt].dur,skip:PK[o.amt].skip,owner:o.owner,left:PK[o.amt].imp,imp:0});log('SETTLE '+o.id+': creator +'+h+', platform +'+(o.amt-h)+', ad live');return{ok:1,o}},
+ async withdraw(k,amt,phone){await sleep(600);if(!(amt>=100))return{ok:0,msg:'Minimum withdrawal is KES 100.'};if(amt>bal(k))return{ok:0,msg:'Insufficient balance.'};S.w[k]=bal(k)-amt;const t=addTx(k,'withdrawal',-amt,phone,'processing');log('POST /wallet/withdraw '+t.id+' KES '+amt+' (processing)');setTimeout(()=>API.b2c(t.id),3000);return{ok:1}},
+ b2c(id){const t=S.tx.find(x=>x.id===id);if(!t||t.st!=='processing')return;if(Math.random()<.1){t.st='failed';S.w[t.k]=bal(t.k)-t.a;addTx(t.k,'reversal',-t.a,t.id)}else t.st='completed';log('B2C callback '+id+' -> '+t.st);if(document.getElementById('wlt'))$('#tb').innerHTML=walletHTML()}};
+setTimeout(()=>S.tx.filter(x=>x.st==='processing').forEach(x=>API.b2c(x.id)),2500);
+function adform(id){window._ad=id;const v=vOf(id);mo(`<h3>Advertise on this video</h3><p class="mu">"${esc(v.t)}" by @${esc(U(v.u).name)}. No account needed.</p><input id="an" placeholder="Business / advertiser name"><input id="at" placeholder="Ad message" maxlength="60"><input id="ap" placeholder="M-Pesa phone, 07XXXXXXXX"><label class="mu">Ad image</label><input type="file" id="ai" accept="image/*"><select id="ak">${Object.keys(PK).map(a=>`<option value="${a}">KES ${(+a).toLocaleString()}: ${PK[a].imp} plays, ${PK[a].dur}s${PK[a].skip?', skippable':''}</option>`).join('')}</select><p id="am" class="mu">50% of your fee goes to this creator's wallet.</p><button class="fb" data-a="paysubmit" style="width:100%">Continue to payment</button>`)}
+async function paySubmit(){const g=i=>$('#'+i).value.trim(),f=$('#ai').files[0],m=$('#am');if(!g('an')||!g('at')||!f||!PHONE.test(g('ap').replace(/\s/g,'')))return m.textContent='Fill every field with a valid phone and an image.';m.textContent='Creating order...';
+const img=await new Promise(r=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas'),s=Math.min(1,480/im.width);c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.6))};im.src=URL.createObjectURL(f)});const v=vOf(window._ad);
+const r=await API.createOrder({adv:g('an'),text:g('at'),img,amt:+g('ak'),phone:g('ap').replace(/\s/g,''),owner:U(v.u).k,vt:v.t});payScreen(r.id)}
+function payScreen(id,msg){const o=S.orders.find(x=>x.id===id);window._o=id;mo(`<h3>Pay KES ${o.amt.toLocaleString()}</h3><p class="mu">Order ${o.id} · ${PK[o.amt].imp} plays on "${esc(o.vt)}"</p><button class="fb" data-a="stk" style="width:100%">Pay with M-Pesa (prompt to ${esc(o.phone)})</button><p class="mu" style="text-align:center">or pay manually to Till ${TILL} and enter the code</p><input id="ac" placeholder="M-Pesa code, e.g. SJK3L9XYZ1"><p id="am" class="mu">${msg||''}</p><button class="fb on" data-a="till" style="width:100%">Submit code for review</button>`)}
+async function stkPay(){const o=S.orders.find(x=>x.id===window._o);$('#am').textContent='Sending prompt...';await API.stkPush(o.id);mo(`<div style="background:#111;border:2px solid #444;border-radius:22px;padding:18px;text-align:center;margin-top:30px"><div class="mu">📱 M-PESA request on ${esc(o.phone)}</div><p>Pay <b>KES ${o.amt.toLocaleString()}</b> to MEME.COM?</p><input id="pin" type="password" maxlength="4" placeholder="M-Pesa PIN (demo: 0000 = wrong PIN)"><button class="fb" data-a="stkok">Send</button> <button class="fb on" data-a="stkno">Cancel</button></div><p id="am" class="mu"></p>`)}
+async function stkOk(){const o=S.orders.find(x=>x.id===window._o),p=$('#pin').value;if(p.length!==4)return $('#am').textContent='Enter your 4-digit PIN.';$('#am').textContent='Processing payment...';const r=await API.mpesaCallback(o.co,p==='0000'?2001:0);if(!r.ok)return payScreen(o.id,r.msg);mo(`<h3>Payment received ✓</h3><p>Receipt <b>${o.receipt}</b>. Your ad (order ${o.id}) is now live on this creator's videos. Keep the order ID for support.</p>`)}
+async function stkNo(){const o=S.orders.find(x=>x.id===window._o);const r=await API.mpesaCallback(o.co,1032);payScreen(o.id,r.msg)}
+async function tillPay(){const c=$('#ac').value.trim().toUpperCase(),m=$('#am');if(!/^[A-Z0-9]{8,12}$/.test(c))return m.textContent='Enter the 8-12 character M-Pesa code.';const r=await API.tillClaim(window._o,c);if(!r.ok)return m.textContent=r.msg;mo('<h3>Submitted ✓</h3><p>We will verify your Till payment. Your ad goes live once approved.</p>')}
+function adminList(){mo(`<h3>Admin</h3><p>Platform wallet: <b>KES ${bal('platform').toLocaleString()}</b></p><h4>Till payments to review</h4>${S.orders.map((o,i)=>o.st==='pending_review'?`<div class="row"><img src="${o.img}" style="width:60px;border-radius:8px"><div style="flex:1"><b>${esc(o.adv)}</b> KES ${o.amt}<br><small class="mu">${esc(o.receipt)} · ${esc(o.vt)}</small></div><button class="fb" data-a="approve" data-i="${i}">Approve</button><button class="fb on" data-a="reject" data-i="${i}">✕</button></div>`:'').join('')||'<p class="mu">None pending.</p>'}<h4>Live ads</h4>${S.ads.filter(a=>a.orderId).map(a=>`<div class="mu">${esc(a.n)} · ${a.imp} plays, ${a.left} left</div>`).join('')||'<p class="mu">None.</p>'}<h4>API log</h4><pre class="mu" style="white-space:pre-wrap;font-size:11px">${esc(S.log.join('\n'))}</pre>`)}
+function decide(i,ok){const o=S.orders[i];if(!o||o.st!=='pending_review')return;if(ok)API.settle(o.id);else{o.st='rejected';log('REJECT '+o.id)}save();adminList()}
+const WL={ad_earning:'Ad earning',commission:'Commission',withdrawal:'Withdrawal to M-Pesa',reversal:'Withdrawal reversed'};
+function walletHTML(){const k='me:'+S.me,t=S.tx.filter(x=>x.k===k).reverse(),earn=t.filter(x=>x.type==='ad_earning').reduce((a,x)=>a+x.a,0),out=t.filter(x=>x.type==='withdrawal'&&x.st!=='failed').reduce((a,x)=>a-x.a,0),pend=t.filter(x=>x.st==='processing').reduce((a,x)=>a-x.a,0);
+return `<div id="wlt"><div style="background:var(--cd);border-radius:16px;padding:16px;margin-top:10px"><div class="mu">🔒 Private wallet, only you can see this</div><div style="font-size:34px;font-weight:800">KES ${bal(k).toLocaleString()}</div><small class="mu">Earned ${earn.toLocaleString()} · Withdrawn ${out.toLocaleString()}${pend?' · Processing '+pend:''}</small></div><input id="wa" type="number" placeholder="Amount (min KES 100)"><input id="wp" placeholder="M-Pesa number, 07XXXXXXXX"><p id="wm" class="mu"></p><button class="fb" data-a="wd" style="width:100%">Withdraw to M-Pesa</button><h4>Transactions</h4>${t.map(x=>`<div class="row"><div style="flex:1">${esc(x.type?WL[x.type]:(x.t||'Ad fee'))}<br><small class="mu">${esc(x.d)} · ${esc(x.st||'completed')}</small></div><b style="color:${x.a>0?'#4ade80':'#f87171'}">${x.a>0?'+':''}${x.a}</b></div>`).join('')||'<p class="mu">No transactions yet. Book an ad on one of your own videos to test earnings.</p>'}</div>`}
+async function wdSubmit(){const m=$('#wm'),p=$('#wp').value.replace(/\s/g,'');if(!PHONE.test(p))return m.textContent='Enter a valid M-Pesa number.';m.textContent='Requesting...';const r=await API.withdraw('me:'+S.me,+$('#wa').value,p);if(!r.ok)return m.textContent=r.msg;$('#tb').innerHTML=walletHTML();toast('Withdrawal requested. Processing...')}
+/* events */
+document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,d=t.dataset;
+if(a==='none')return;e.stopPropagation&&0;
+({notif,search,upload,close,authgo:auth,publish,
+adinfo:()=>{e.stopPropagation();adform(d.id)},menu,settings,stk:stkPay,stkok:stkOk,stkno:stkNo,till:tillPay,wd:wdSubmit,admin:adminAsk,adpin:adminCheck,approve:()=>decide(+d.i,1),reject:()=>decide(+d.i,0),paysubmit:paySubmit,savebio:()=>{S.bio=$('#bio').value;save();close()},
+play:()=>play(d.id),prof:()=>profile(d.u),
+follow:()=>{e.stopPropagation();toggleFollow(d.u);if(d.pr)profile(P?P.v.u:d.u);else if(d.pl){t.textContent=fol(d.u)?'Following':'＋ Follow';t.classList.toggle('on',fol(d.u))}else{const k=document.getElementById('mo').innerHTML;if(!k)reflow()}},
+like:()=>{if(need())return;const v=vOf(d.id);liked(v.id)?S.l=S.l.filter(x=>x!==v.id):S.l.push(v.id);save();if(d.pl){t.innerHTML=`<span class="red">${liked(v.id)?'❤️':'🤍'}</span> <span>${fmt(likeN(v))}</span>`}else reflow()},
+share:()=>share(d.id),copy:()=>{navigator.clipboard?.writeText(d.url);t.textContent='Copied ✓'},
+tog:()=>{if(!P||P.ad)return;P.pl=!P.pl;P.pl?P.vid.play().catch(()=>{}):P.vid.pause();P.last=performance.now()},
+replay:()=>{if(!P)return;P.clock=0;P.pl=true;P.last=performance.now();if(P.v.file)P.vid.currentTime=0;P.vid.play().catch(()=>{})},
+next,skip:()=>{e.stopPropagation();if(t.dataset.ok)endAd(1)},
+login:()=>{const n=$('#un').value.trim().replace(/[^\w]/g,'');if(!n)return;S.me=n;save();close()},
+logout:()=>{S.me=null;save();close()},myprof:()=>profile('me:'+S.me),
+tab:()=>{const vs=window._pv||[];t.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('a'));t.classList.add('a');$('#tb').innerHTML=d.t==='v'?grid(vs):d.t==='w'?walletHTML():d.t==='l'?grid(all().filter(v=>S.l.includes(v.id))):'<p>'+esc(U(d.k.startsWith('u')&&!d.k.startsWith('me')?+d.k.slice(1):d.k.slice(3)).bio)+'</p>';paintGrid()}}[a]||(()=>{}))();if(a==='prof'||a==='myprof')paintGrid();if(a==='play'&&0)0});
+function reflow(){const y=scrollY,n=$('#feed').children.length,cur=pos;$('#feed').innerHTML='';pos=Math.max(0,cur-n);more(n);scrollTo(0,y)}
+function init(){badge();more(6);const m=location.hash.match(/^#v(\d+)/);if(m)play(+m[1])}
+init();
+</script></body></html>
