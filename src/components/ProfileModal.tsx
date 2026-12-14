@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowLeft, Camera, Check, Heart, Info, MoreVertical, Play, UserPlus, Wallet } from 'lucide-react';
+import { ArrowLeft, Bookmark, Camera, Check, Heart, Info, MoreVertical, Play, UserPlus, Wallet } from 'lucide-react';
 import { fmt, parseCreatorKey, PHONE_REGEX, resolveCreator } from '../data/memes';
 import { AppState, VideoItem } from '../types';
 import { AvatarDisplay, processAvatarFile } from './AvatarDisplay';
@@ -7,7 +7,7 @@ import { VideoGrid } from './VideoGrid';
 
 interface ProfileModalProps {
   creatorKey: string;
-  initialTab?: 'videos' | 'likes' | 'about' | 'wallet';
+  initialTab?: 'videos' | 'likes' | 'saved' | 'about' | 'wallet';
   allVideos: VideoItem[];
   state: AppState;
   onClose: () => void;
@@ -39,7 +39,7 @@ export function ProfileModal({
   onOpenSettings,
   onUpdateAvatar,
 }: ProfileModalProps) {
-  const [tab, setTab] = useState<'videos' | 'likes' | 'about' | 'wallet'>(initialTab);
+  const [tab, setTab] = useState<'videos' | 'likes' | 'saved' | 'about' | 'wallet'>(initialTab);
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawPhone, setWithdrawPhone] = useState('');
   const [withdrawMsg, setWithdrawMsg] = useState('');
@@ -71,6 +71,9 @@ export function ProfileModal({
       : String(v.uname || v.u).toLowerCase() === parsed.toLowerCase()
   );
   const likedVideos = allVideos.filter((v) => state.l.includes(v.id));
+  const savedVideos = state.saved
+    .map((id) => allVideos.find((v) => v.id === id))
+    .filter((v): v is VideoItem => Boolean(v));
 
   const walletKey = 'me:' + state.me;
   const walletBalance = state.w[walletKey] || 0;
@@ -230,6 +233,21 @@ export function ProfileModal({
             <span>Likes</span>
           </button>
 
+          {creator.isMe && (
+            <button
+              type="button"
+              onClick={() => setTab('saved')}
+              className={`flex-1 py-3 flex items-center justify-center gap-1.5 text-sm font-medium border-b-[3px] transition-colors ${
+                tab === 'saved'
+                  ? 'text-white border-[#7c3aed]'
+                  : 'text-[#a9adbb] border-transparent'
+              }`}
+            >
+              <Bookmark className="w-4 h-4" />
+              <span>Saved</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setTab('about')}
@@ -271,6 +289,15 @@ export function ProfileModal({
               state={state}
               onPlay={onPlay}
               emptyText="No liked videos yet."
+            />
+          )}
+
+          {tab === 'saved' && creator.isMe && (
+            <VideoGrid
+              videos={savedVideos}
+              state={state}
+              onPlay={onPlay}
+              emptyText="No saved videos yet. Tap the bookmark icon on any video to save it."
             />
           )}
 

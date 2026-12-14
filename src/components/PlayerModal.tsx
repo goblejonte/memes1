@@ -1,6 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Forward, Heart, MessageCircle, Pause, Play, RotateCcw, SkipForward, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
-import { buildDefaultChats, DEFAULT_ADS, drawMemeFrame, fmt, mmss, resolveCreator } from '../data/memes';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Bookmark,
+  Check,
+  Forward,
+  Heart,
+  Loader2,
+  MessageCircle,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+  UserPlus,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { buildDefaultChats, DEFAULT_ADS, fmt, mmss, resolveCreator } from '../data/memes';
+import { playInteractionSound, triggerHapticFeedback } from '../lib/feedback';
 import { AdItem, AppState, VideoItem } from '../types';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ChatThread } from './ChatThread';
@@ -13,12 +29,15 @@ interface PlayerModalProps {
   onProfile: (creatorKey: string) => void;
   onFollow: (creatorKey: string) => void;
   onLike: (videoId: number) => void;
+  onBookmark: (videoId: number) => void;
   onShare: (videoId: number) => void;
   onNext: (videoId: number) => void;
   onAdEvent: (event: 'imp' | 'done' | 'skip', orderId?: string) => void;
   onAddReply: (videoId: number, parentId: string | null, text: string) => void;
   onToggleChatLike: (messageId: string) => void;
 }
+
+const SPEED_OPTIONS = [1, 1.25, 1.5, 2] as const;
 
 export function PlayerModal({
   video,
@@ -27,6 +46,7 @@ export function PlayerModal({
   onProfile,
   onFollow,
   onLike,
+  onBookmark,
   onShare,
   onNext,
   onAdEvent,
@@ -37,17 +57,27 @@ export function PlayerModal({
   const creator = resolveCreator(video.u, state);
   const isFollowing = state.f.includes(creator.key);
   const isLiked = state.l.includes(video.id);
+  const isSaved = state.saved.includes(video.id);
   const likeCount = video.likes + (isLiked ? 1 : 0);
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const videoSrc = video.url || `/api/videos/${video.id}/mp4`;
 
   const [clock, setClock] = useState(0);
+  const [realDuration, setRealDuration] = useState(video.dur);
+  const [bufferedPct, setBufferedPct] = useState(0);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [speedIndex, setSpeedIndex] = useState(0);
   const [activeAd, setActiveAd] = useState<{ ad: AdItem; elapsed: number } | null>(null);
+  const [likePulseKey, setLikePulseKey] = useState(0);
+  const [sharePulseKey, setSharePulseKey] = useState(0);
+  const [savePulseKey, setSavePulseKey] = useState(0);
 
-  // Mutable ref for smooth 60fps requestAnimationFrame loop
+  const playbackRate = SPEED_OPTIONS[speedIndex];
+  const effectiveDur = realDuration > 0 && Number.isFinite(realDuration) ? realDuration : video.dur;
+
   const engineRef = useRef({
     playing: true,
     clock: 0,
@@ -55,6 +85,21 @@ export function PlayerModal({
     ad: null as { ad: AdItem; elapsed: number } | null,
     lastTs: performance.now(),
   });
+
+  const playVideoSafely = useCallback((vid: HTMLVideoElement) => {
+    vid.playbackRate = SPEED_OPTIONS[speedIndex];
+    const p = vid.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch((err: unknown) => {
+        const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: string }).name) : '';
+        if (name === 'NotAllowedError' && !vid.muted) {
+          vid.muted = true;
+          setMuted(true);
+          vid.play().catch(() => {});
+        }
+      });
+    }
+  }, [speedIndex]);
 
   // Reset engine whenever video changes
   useEffect(() => {
@@ -66,14 +111,30 @@ export function PlayerModal({
       lastTs: performance.now(),
     };
     setClock(0);
+    setRealDuration(video.dur);
+    setBufferedPct(0);
+    setIsBuffering(true);
     setPlaying(true);
     setActiveAd(null);
 
-    if (video.file && videoRef.current) {
+    if (videoRef.current) {
       videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
+      videoRef.current.muted = muted;
+      playVideoSafely(videoRef.current);
     }
-  }, [video.id, video.file]);
+  }, [video.id, videoSrc, video.dur]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = muted;
+    }
+  }, [muted]);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate]);
 
   useEffect(() => {
     let rafId = 0;
@@ -91,23 +152,16 @@ export function PlayerModal({
           setActiveAd(null);
           eng.lastTs = performance.now();
           onAdEvent('done');
-          if (eng.playing && video.file && videoRef.current) {
-            videoRef.current.play().catch(() => {});
+          if (eng.playing && videoRef.current) {
+            playVideoSafely(videoRef.current);
           }
         }
-      } else if (eng.playing) {
-        if (video.file && videoRef.current) {
-          eng.clock = videoRef.current.currentTime;
-          if (videoRef.current.ended) {
-            eng.playing = false;
-            eng.clock = video.dur;
-            setPlaying(false);
-          }
-        } else {
-          eng.clock += dt;
-          if (canvasRef.current) {
-            drawMemeFrame(canvasRef.current, video, eng.clock, true);
-          }
+      } else if (eng.playing && videoRef.current) {
+        eng.clock = videoRef.current.currentTime;
+        if (videoRef.current.ended) {
+          eng.playing = false;
+          eng.clock = effectiveDur;
+          setPlaying(false);
         }
 
         if (!eng.adDone && eng.clock >= 3) {
@@ -119,19 +173,8 @@ export function PlayerModal({
           const picked = pool[Math.floor(Math.random() * pool.length)];
           eng.ad = { ad: picked, elapsed: 0 };
           setActiveAd({ ad: picked, elapsed: 0 });
-          if (video.file && videoRef.current) {
-            videoRef.current.pause();
-          }
+          videoRef.current.pause();
           onAdEvent('imp', picked.orderId);
-        }
-
-        if (eng.clock >= video.dur) {
-          eng.playing = false;
-          eng.clock = video.dur;
-          setPlaying(false);
-          if (video.file && videoRef.current) {
-            videoRef.current.pause();
-          }
         }
 
         setClock(eng.clock);
@@ -142,19 +185,25 @@ export function PlayerModal({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [video, creator.key, state.ads, onAdEvent]);
+  }, [creator.key, effectiveDur, onAdEvent, playVideoSafely, state.ads]);
 
-  const togglePlay = () => {
+  const togglePlay = useCallback(() => {
     const eng = engineRef.current;
     if (eng.ad) return;
     eng.playing = !eng.playing;
     eng.lastTs = performance.now();
     setPlaying(eng.playing);
-    if (video.file && videoRef.current) {
-      if (eng.playing) videoRef.current.play().catch(() => {});
-      else videoRef.current.pause();
+    if (videoRef.current) {
+      if (eng.playing) {
+        if (videoRef.current.ended) {
+          videoRef.current.currentTime = 0;
+        }
+        playVideoSafely(videoRef.current);
+      } else {
+        videoRef.current.pause();
+      }
     }
-  };
+  }, [playVideoSafely]);
 
   const handleReplay = () => {
     const eng = engineRef.current;
@@ -164,9 +213,9 @@ export function PlayerModal({
     eng.lastTs = performance.now();
     setClock(0);
     setPlaying(true);
-    if (video.file && videoRef.current) {
+    if (videoRef.current) {
       videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
+      playVideoSafely(videoRef.current);
     }
   };
 
@@ -180,36 +229,72 @@ export function PlayerModal({
     setActiveAd(null);
     eng.lastTs = performance.now();
     onAdEvent('skip');
-    if (eng.playing && video.file && videoRef.current) {
-      videoRef.current.play().catch(() => {});
+    if (eng.playing && videoRef.current) {
+      playVideoSafely(videoRef.current);
     }
   };
+
+  const seekTo = useCallback(
+    (nextSec: number) => {
+      const eng = engineRef.current;
+      if (eng.ad) return;
+      const clamped = Math.max(0, Math.min(effectiveDur, nextSec));
+      eng.clock = clamped;
+      eng.lastTs = performance.now();
+      setClock(clamped);
+      if (videoRef.current) {
+        videoRef.current.currentTime = clamped;
+      }
+    },
+    [effectiveDur]
+  );
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    const eng = engineRef.current;
-    if (eng.ad) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const nextSec = ratio * video.dur;
-    eng.clock = nextSec;
-    eng.lastTs = performance.now();
-    setClock(nextSec);
-    if (video.file && videoRef.current) {
-      videoRef.current.currentTime = nextSec;
-    } else if (canvasRef.current) {
-      drawMemeFrame(canvasRef.current, video, nextSec, true);
-    }
+    seekTo(ratio * effectiveDur);
   };
 
-  const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    if (videoRef.current) {
-      videoRef.current.muted = next;
-    }
+  const toggleMute = useCallback(
+    (e?: React.MouseEvent) => {
+      e?.stopPropagation();
+      const next = !muted;
+      setMuted(next);
+      if (videoRef.current) {
+        videoRef.current.muted = next;
+      }
+    },
+    [muted]
+  );
+
+  const handleLikeClick = () => {
+    playInteractionSound(isLiked ? 'unlike' : 'like');
+    triggerHapticFeedback(isLiked ? 10 : [12, 24, 16]);
+    setLikePulseKey((k) => k + 1);
+    onLike(video.id);
   };
 
-  const progressPct = Math.min(100, (clock / Math.max(1, video.dur)) * 100);
+  const handleShareClick = () => {
+    playInteractionSound('share');
+    triggerHapticFeedback(14);
+    setSharePulseKey((k) => k + 1);
+    onShare(video.id);
+  };
+
+  const handleSaveClick = () => {
+    playInteractionSound(isSaved ? 'unsave' : 'save');
+    triggerHapticFeedback(isSaved ? 10 : 16);
+    setSavePulseKey((k) => k + 1);
+    onBookmark(video.id);
+  };
+
+  const updateBuffered = (vid: HTMLVideoElement) => {
+    if (!vid.buffered.length || !vid.duration) return;
+    const end = vid.buffered.end(vid.buffered.length - 1);
+    setBufferedPct(Math.min(100, (end / vid.duration) * 100));
+  };
+
+  const progressPct = Math.min(100, (clock / Math.max(0.1, effectiveDur)) * 100);
   const adRem = activeAd ? Math.max(0, Math.ceil(activeAd.ad.dur - activeAd.elapsed)) : 0;
   const canSkip = Boolean(
     activeAd && activeAd.ad.skip > 0 && activeAd.elapsed >= activeAd.ad.skip
@@ -271,33 +356,62 @@ export function PlayerModal({
             if (e.key === ' ') {
               e.preventDefault();
               togglePlay();
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              seekTo(clock - 2);
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              seekTo(clock + 2);
+            } else if (e.key.toLowerCase() === 'm') {
+              e.preventDefault();
+              toggleMute();
             }
           }}
           className="relative bg-black rounded-[14px] overflow-hidden cursor-pointer select-none"
         >
-          {video.file ? (
-            <video
-              ref={videoRef}
-              src={video.url}
-              muted={muted}
-              playsInline
-              className={
-                video.aspectRatio === '9:16'
-                  ? 'aspect-[9/16] max-h-[60vh] mx-auto block bg-black object-cover'
-                  : 'aspect-[16/9] w-full max-h-[60vh] block bg-black object-cover'
+          <video
+            ref={videoRef}
+            src={videoSrc}
+            poster={video.thumb}
+            muted={muted}
+            autoPlay
+            playsInline
+            preload="auto"
+            onLoadedMetadata={(e) => {
+              const d = e.currentTarget.duration;
+              if (d && Number.isFinite(d)) {
+                setRealDuration(d);
               }
-            />
-          ) : (
-            <canvas
-              ref={canvasRef}
-              width={video.aspectRatio === '9:16' ? 360 : 640}
-              height={video.aspectRatio === '9:16' ? 640 : 360}
-              className={
-                video.aspectRatio === '9:16'
-                  ? 'aspect-[9/16] max-h-[60vh] mx-auto block bg-black object-contain'
-                  : 'aspect-[16/9] w-full max-h-[60vh] block bg-black object-contain'
+              updateBuffered(e.currentTarget);
+            }}
+            onDurationChange={(e) => {
+              const d = e.currentTarget.duration;
+              if (d && Number.isFinite(d)) {
+                setRealDuration(d);
               }
-            />
+            }}
+            onCanPlay={(e) => {
+              setIsBuffering(false);
+              if (engineRef.current.playing && !engineRef.current.ad && e.currentTarget.paused) {
+                playVideoSafely(e.currentTarget);
+              }
+            }}
+            onPlaying={() => setIsBuffering(false)}
+            onWaiting={() => setIsBuffering(true)}
+            onProgress={(e) => updateBuffered(e.currentTarget)}
+            className={
+              video.aspectRatio === '9:16'
+                ? 'aspect-[9/16] max-h-[60vh] mx-auto block bg-black object-cover'
+                : 'aspect-[16/9] w-full max-h-[60vh] block bg-black object-cover'
+            }
+          />
+
+          {isBuffering && playing && !activeAd && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="w-11 h-11 rounded-full bg-black/65 flex items-center justify-center">
+                <Loader2 className="w-6 h-6 text-white animate-spin" />
+              </div>
+            </div>
           )}
 
           {!playing && !activeAd && (
@@ -306,6 +420,19 @@ export function PlayerModal({
                 <span className="ml-1 border-l-[18px] border-l-white border-y-[11px] border-y-transparent" />
               </div>
             </div>
+          )}
+
+          {!activeAd && (
+            <button
+              type="button"
+              onClick={toggleMute}
+              title={muted ? 'Unmute audio' : 'Mute audio'}
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+              aria-pressed={!muted}
+              className="absolute right-3 bottom-3 z-10 w-10 h-10 rounded-full bg-black/70 backdrop-blur-sm border border-white/15 flex items-center justify-center text-white hover:bg-black/90 transition-colors"
+            >
+              {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            </button>
           )}
 
           {activeAd && (
@@ -353,21 +480,25 @@ export function PlayerModal({
           role="slider"
           aria-label="Seek video"
           aria-valuemin={0}
-          aria-valuemax={video.dur}
+          aria-valuemax={Math.round(effectiveDur)}
           aria-valuenow={Math.floor(clock)}
           tabIndex={0}
           onClick={handleSeek}
-          className="h-[8px] py-[1.5px] cursor-pointer my-[8px] group"
+          className="h-[10px] py-[2px] cursor-pointer my-[8px] group"
         >
-          <div className="h-[5px] bg-[#333] rounded-[3px] overflow-hidden group-hover:h-[6px] transition-all">
+          <div className="relative h-[5px] bg-[#2a2d3d] rounded-[3px] overflow-hidden group-hover:h-[7px] transition-all">
             <div
-              className="h-full bg-[#7c3aed] rounded-[3px] transition-[width] duration-75"
+              className="absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-150"
+              style={{ width: `${bufferedPct}%` }}
+            />
+            <div
+              className="relative h-full bg-[#7c3aed] rounded-[3px] transition-[width] duration-75"
               style={{ width: `${progressPct}%` }}
             />
           </div>
         </div>
 
-        <div className="flex items-center gap-[10px] py-2">
+        <div className="flex items-center gap-[8px] py-2">
           <button
             type="button"
             onClick={togglePlay}
@@ -383,36 +514,87 @@ export function PlayerModal({
           <b className="flex-1 text-[17px] truncate">{video.t}</b>
           <button
             type="button"
+            onClick={() => setSpeedIndex((i) => (i + 1) % SPEED_OPTIONS.length)}
+            aria-label={`Playback speed ${playbackRate}x`}
+            className="px-2 py-1 rounded-md bg-[#171a26] hover:bg-[#2a2d3d] text-xs font-semibold text-[#a9adbb] hover:text-white tabular-nums shrink-0"
+          >
+            {playbackRate}x
+          </button>
+          <button
+            type="button"
             onClick={toggleMute}
             aria-label={muted ? 'Unmute' : 'Mute'}
             className="p-1.5 rounded-full hover:bg-white/10 text-[#a9adbb]"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
-          <span className="text-[#a9adbb] text-sm tabular-nums">
-            {mmss(Math.floor(clock))} / {mmss(video.dur)}
+          <span className="text-[#a9adbb] text-sm tabular-nums shrink-0">
+            {mmss(Math.floor(clock))} / {mmss(Math.round(effectiveDur))}
           </span>
         </div>
 
-        <div className="flex items-center gap-[22px] text-[#dddddd] py-2">
+        <div className="flex items-center gap-[18px] text-[#dddddd] py-2">
           <button
             type="button"
-            onClick={() => onLike(video.id)}
-            className="flex items-center gap-[7px]"
+            onClick={handleLikeClick}
+            className="relative flex items-center gap-[7px] active:scale-90 transition-transform"
           >
+            {likePulseKey > 0 && (
+              <span
+                key={`ring-like-${likePulseKey}`}
+                aria-hidden="true"
+                className="haptic-ring pointer-events-none absolute -left-1 w-7 h-7 rounded-full border-2 border-[#ef4444]"
+              />
+            )}
             <Heart
-              className={`w-5 h-5 ${isLiked ? 'fill-[#ef4444] text-[#ef4444]' : 'text-white'}`}
+              key={`icon-like-${likePulseKey}`}
+              className={`w-5 h-5 ${likePulseKey > 0 ? 'haptic-pop' : ''} ${
+                isLiked ? 'fill-[#ef4444] text-[#ef4444]' : 'text-white'
+              }`}
             />
             <span className="tabular-nums">{fmt(likeCount)}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => onShare(video.id)}
-            className="flex items-center gap-[7px]"
+            onClick={handleShareClick}
+            className="relative flex items-center gap-[7px] active:scale-90 transition-transform"
           >
-            <Forward className="w-5 h-5" />
+            {sharePulseKey > 0 && (
+              <span
+                key={`ring-share-${sharePulseKey}`}
+                aria-hidden="true"
+                className="haptic-ring pointer-events-none absolute -left-1 w-7 h-7 rounded-full border-2 border-[#a78bfa]"
+              />
+            )}
+            <Forward
+              key={`icon-share-${sharePulseKey}`}
+              className={`w-5 h-5 ${sharePulseKey > 0 ? 'haptic-pop text-[#a78bfa]' : ''}`}
+            />
             <span>Share</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            aria-pressed={isSaved}
+            aria-label={isSaved ? 'Remove from saved' : 'Save video'}
+            className="relative flex items-center gap-[7px] active:scale-90 transition-transform"
+          >
+            {savePulseKey > 0 && (
+              <span
+                key={`ring-save-${savePulseKey}`}
+                aria-hidden="true"
+                className="haptic-ring pointer-events-none absolute -left-1 w-7 h-7 rounded-full border-2 border-[#facc15]"
+              />
+            )}
+            <Bookmark
+              key={`icon-save-${savePulseKey}`}
+              className={`w-5 h-5 ${savePulseKey > 0 ? 'haptic-pop' : ''} ${
+                isSaved ? 'fill-[#facc15] text-[#facc15]' : 'text-white'
+              }`}
+            />
+            <span>{isSaved ? 'Saved' : 'Save'}</span>
           </button>
 
           <span className="flex items-center gap-[7px] text-[#a78bfa]">
@@ -423,10 +605,10 @@ export function PlayerModal({
           <button
             type="button"
             onClick={handleReplay}
-            className="flex items-center gap-[7px]"
+            aria-label="Replay"
+            className="flex items-center gap-1"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Replay</span>
           </button>
 
           <button

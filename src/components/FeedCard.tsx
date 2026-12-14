@@ -1,6 +1,21 @@
 import { useState } from 'react';
-import { BarChart2, Check, Clock, Forward, Heart, MessageCircle, Pause, Play, Plus, UserPlus } from 'lucide-react';
+import {
+  BarChart2,
+  Bookmark,
+  Check,
+  Clock,
+  Forward,
+  Heart,
+  MessageCircle,
+  Pause,
+  Play,
+  Plus,
+  UserPlus,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { buildDefaultChats, CATS, fmt, mmss, resolveCreator } from '../data/memes';
+import { playInteractionSound, triggerHapticFeedback } from '../lib/feedback';
 import { AppState, VideoItem } from '../types';
 import { AvatarDisplay } from './AvatarDisplay';
 import { ChatThread } from './ChatThread';
@@ -13,6 +28,7 @@ interface FeedCardProps {
   onProfile: (creatorKey: string) => void;
   onFollow: (creatorKey: string) => void;
   onLike: (videoId: number) => void;
+  onBookmark: (videoId: number) => void;
   onShare: (videoId: number) => void;
   onAdInfo: (videoId: number) => void;
   onAddReply: (videoId: number, parentId: string | null, text: string) => void;
@@ -26,19 +42,25 @@ export function FeedCard({
   onProfile,
   onFollow,
   onLike,
+  onBookmark,
   onShare,
   onAdInfo,
   onAddReply,
   onToggleChatLike,
 }: FeedCardProps) {
   const [inlinePlaying, setInlinePlaying] = useState(true);
+  const [muted, setMuted] = useState(true);
   const [inlineProgress, setInlineProgress] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
+  const [likePulseKey, setLikePulseKey] = useState(0);
+  const [sharePulseKey, setSharePulseKey] = useState(0);
+  const [savePulseKey, setSavePulseKey] = useState(0);
 
   const creator = resolveCreator(video.u, state);
   const isFollowing = state.f.includes(creator.key);
   const followerCount = creator.baseFollowers + (isFollowing ? 1 : 0);
   const isLiked = state.l.includes(video.id);
+  const isSaved = state.saved.includes(video.id);
   const likeCount = video.likes + (isLiked ? 1 : 0);
   const categoryName = (CATS[video.c] && CATS[video.c].name) || 'TRENDING MEMES';
   const chatCount = (state.chats[video.id] || buildDefaultChats(video)).length;
@@ -64,6 +86,7 @@ export function FeedCard({
         <MemeCanvas
           video={video}
           autoPlay={inlinePlaying}
+          muted={muted}
           onProgress={setInlineProgress}
         />
 
@@ -94,6 +117,20 @@ export function FeedCard({
           ) : (
             <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
           )}
+        </button>
+
+        <button
+          type="button"
+          title={muted ? 'Unmute video' : 'Mute video'}
+          aria-label={muted ? 'Unmute video' : 'Mute video'}
+          aria-pressed={!muted}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMuted((m) => !m);
+          }}
+          className="absolute right-2 bottom-2 w-[34px] h-[34px] rounded-full bg-black/70 backdrop-blur-sm border border-white/15 flex items-center justify-center text-white hover:bg-black/90 transition-colors"
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
 
         <button
@@ -175,11 +212,26 @@ export function FeedCard({
 
         <button
           type="button"
-          onClick={() => onLike(video.id)}
-          className="flex items-center gap-[7px] hover:opacity-90 transition-opacity"
+          onClick={() => {
+            playInteractionSound(isLiked ? 'unlike' : 'like');
+            triggerHapticFeedback(isLiked ? 10 : [12, 24, 16]);
+            setLikePulseKey((k) => k + 1);
+            onLike(video.id);
+          }}
+          className="relative flex items-center gap-[7px] hover:opacity-90 active:scale-90 transition-transform"
         >
+          {likePulseKey > 0 && (
+            <span
+              key={`feed-ring-like-${likePulseKey}`}
+              aria-hidden="true"
+              className="haptic-ring pointer-events-none absolute -left-1 w-7 h-7 rounded-full border-2 border-[#ef4444]"
+            />
+          )}
           <Heart
-            className={`w-5 h-5 ${isLiked ? 'fill-[#ef4444] text-[#ef4444]' : 'text-white'}`}
+            key={`feed-icon-like-${likePulseKey}`}
+            className={`w-5 h-5 ${likePulseKey > 0 ? 'haptic-pop' : ''} ${
+              isLiked ? 'fill-[#ef4444] text-[#ef4444]' : 'text-white'
+            }`}
           />
           <span>{fmt(likeCount)}</span>
         </button>
@@ -198,11 +250,54 @@ export function FeedCard({
 
         <button
           type="button"
-          onClick={() => onShare(video.id)}
-          className="flex items-center gap-[7px] hover:opacity-90 transition-opacity"
+          onClick={() => {
+            playInteractionSound('share');
+            triggerHapticFeedback(14);
+            setSharePulseKey((k) => k + 1);
+            onShare(video.id);
+          }}
+          className="relative flex items-center gap-[7px] hover:opacity-90 active:scale-90 transition-transform"
         >
-          <Forward className="w-5 h-5" />
+          {sharePulseKey > 0 && (
+            <span
+              key={`feed-ring-share-${sharePulseKey}`}
+              aria-hidden="true"
+              className="haptic-ring pointer-events-none absolute -left-1 w-7 h-7 rounded-full border-2 border-[#a78bfa]"
+            />
+          )}
+          <Forward
+            key={`feed-icon-share-${sharePulseKey}`}
+            className={`w-5 h-5 ${sharePulseKey > 0 ? 'haptic-pop text-[#a78bfa]' : ''}`}
+          />
           <span>{fmt(video.shares)}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            playInteractionSound(isSaved ? 'unsave' : 'save');
+            triggerHapticFeedback(isSaved ? 10 : 16);
+            setSavePulseKey((k) => k + 1);
+            onBookmark(video.id);
+          }}
+          aria-pressed={isSaved}
+          aria-label={isSaved ? 'Remove video from saved' : 'Save video to collection'}
+          title={isSaved ? 'Saved' : 'Save video'}
+          className="ml-auto relative flex items-center gap-1.5 hover:opacity-90 active:scale-90 transition-transform"
+        >
+          {savePulseKey > 0 && (
+            <span
+              key={`feed-ring-save-${savePulseKey}`}
+              aria-hidden="true"
+              className="haptic-ring pointer-events-none absolute -left-1 w-7 h-7 rounded-full border-2 border-[#facc15]"
+            />
+          )}
+          <Bookmark
+            key={`feed-icon-save-${savePulseKey}`}
+            className={`w-5 h-5 ${savePulseKey > 0 ? 'haptic-pop' : ''} ${
+              isSaved ? 'fill-[#facc15] text-[#facc15]' : 'text-white'
+            }`}
+          />
         </button>
       </div>
 

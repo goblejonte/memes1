@@ -13,6 +13,12 @@ import {
   UPLOADS_DIR,
   verifySecret,
 } from './server/db.ts';
+import {
+  ensureSeedMp4,
+  normalizeUploadToMp4,
+  prewarmSeedMp4s,
+  streamMp4WithRange,
+} from './server/mp4.ts';
 
 const PORT = 3000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -313,6 +319,12 @@ function buildBootstrapPayload(session: AuthSession | null, actorId: string) {
       .all(actorId) as { video_id: number }[]
   ).map((r) => r.video_id);
 
+  const savedVideos = (
+    db
+      .prepare('SELECT video_id FROM video_bookmarks WHERE actor_id = ? ORDER BY created_at DESC')
+      .all(actorId) as { video_id: number }[]
+  ).map((r) => r.video_id);
+
   const chatLikes = (
     db
       .prepare('SELECT message_id FROM chat_likes WHERE actor_id = ?')
@@ -437,6 +449,7 @@ function buildBootstrapPayload(session: AuthSession | null, actorId: string) {
     extraLikes,
     f: follows,
     l: likedVideos,
+    saved: savedVideos,
     chatLikes,
     chats,
     notifications,
@@ -458,7 +471,7 @@ async function startServer() {
       type: ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg', 'image/*'],
       limit: '60mb',
     }),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const session = requireUser(req, res);
       if (!session) return;
 
@@ -473,20 +486,28 @@ async function startServer() {
         return;
       }
 
-      const filename = `${crypto.randomUUID()}${ext}`;
+      const fileBase = crypto.randomUUID();
+      const filename = `${fileBase}${ext}`;
       const targetPath = path.resolve(UPLOADS_DIR, filename);
       if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
         res.status(400).json({ error: 'Invalid file path.' });
         return;
       }
       fs.writeFileSync(targetPath, req.body);
+
+      if (contentType.startsWith('video/')) {
+        const mp4Url = await normalizeUploadToMp4(targetPath, fileBase);
+        res.status(201).json({ url: mp4Url });
+        return;
+      }
+
       res.status(201).json({ url: `/uploads/${filename}` });
     }
   );
 
   app.use(express.json({ limit: '15mb' }));
 
-  // Safe static serving for user-uploaded avatars & videos
+  // Safe static serving for user-uploaded avatars & videos (with HTTP Range streaming for MP4)
   app.get('/uploads/:filename', (req: Request, res: Response) => {
     const rawName = path.basename(String(req.params.filename || ''));
     const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '');
@@ -499,7 +520,48 @@ async function startServer() {
       res.status(404).send('Not found');
       return;
     }
+    if (safeName.toLowerCase().endsWith('.mp4')) {
+      streamMp4WithRange(req, res, targetPath);
+      return;
+    }
     res.sendFile(targetPath);
+  });
+
+  // Dedicated MP4 stream & download endpoint for all seed and uploaded videos
+  app.get('/api/videos/:id/mp4', async (req: Request, res: Response) => {
+    const videoId = Number(req.params.id);
+    if (!Number.isFinite(videoId) || videoId <= 0) {
+      res.status(400).json({ error: 'Invalid video ID.' });
+      return;
+    }
+
+    const download = req.query.download === '1';
+    const downloadName = download ? `memes-com-${videoId}.mp4` : undefined;
+
+    try {
+      const uploadedRow = db
+        .prepare('SELECT video_path FROM videos WHERE id = ?')
+        .get(videoId) as { video_path?: string } | undefined;
+
+      if (uploadedRow?.video_path && uploadedRow.video_path.startsWith('/uploads/')) {
+        const rawName = path.basename(uploadedRow.video_path);
+        const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '');
+        const targetPath = path.resolve(UPLOADS_DIR, safeName);
+        if (targetPath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(targetPath)) {
+          streamMp4WithRange(req, res, targetPath, downloadName);
+          return;
+        }
+      }
+
+      const seedMp4Path = await ensureSeedMp4(videoId);
+      if (!seedMp4Path || !fs.existsSync(seedMp4Path)) {
+        res.status(404).json({ error: 'MP4 video not found.' });
+        return;
+      }
+      streamMp4WithRange(req, res, seedMp4Path, downloadName);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to stream MP4.' });
+    }
   });
 
   // Health check
@@ -828,6 +890,35 @@ async function startServer() {
       .prepare('SELECT COUNT(*) as cnt FROM video_likes WHERE video_id = ?')
       .get(videoId) as { cnt: number };
     res.json({ liked, extraLikes: cntRow.cnt });
+  });
+
+  app.post('/api/videos/:id/bookmark', (req: Request, res: Response) => {
+    const videoId = Number(req.params.id);
+    if (!Number.isFinite(videoId) || videoId <= 0) {
+      res.status(400).json({ error: 'Invalid video ID.' });
+      return;
+    }
+    const session = getAuthSession(req);
+    const actorId = getActorId(req, session);
+
+    const saved = runInTransaction(() => {
+      const existing = db
+        .prepare('SELECT 1 FROM video_bookmarks WHERE actor_id = ? AND video_id = ?')
+        .get(actorId, videoId);
+      if (existing) {
+        db.prepare('DELETE FROM video_bookmarks WHERE actor_id = ? AND video_id = ?').run(
+          actorId,
+          videoId
+        );
+        return false;
+      }
+      db.prepare(
+        'INSERT INTO video_bookmarks (actor_id, video_id, created_at) VALUES (?, ?, ?)'
+      ).run(actorId, videoId, new Date().toISOString());
+      return true;
+    });
+
+    res.json({ saved });
   });
 
   app.post('/api/follows/toggle', (req: Request, res: Response) => {
@@ -1399,6 +1490,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`MEMES.COM backend running on http://0.0.0.0:${PORT}`);
+    prewarmSeedMp4s([1, 4, 7, 10, 13, 16, 2, 3, 5, 6, 14, 15, 17, 18]);
   });
 }
 

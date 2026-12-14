@@ -80,6 +80,13 @@ export function ShareModal({
         >
           {copied ? 'Copied ✓' : 'Copy link'}
         </button>
+        <a
+          className="bg-[#171a26] border border-[#2a2d3d] hover:border-[#7c3aed] rounded-[12px] px-4 py-2.5 font-semibold text-white"
+          href={`/api/videos/${videoId}/mp4?download=1`}
+          download={`memes-com-${videoId}.mp4`}
+        >
+          Download MP4
+        </a>
       </div>
       <p className="text-[#a9adbb] text-sm break-all mt-2">{url}</p>
     </ModalShell>
@@ -527,6 +534,16 @@ export function UploadModal({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const isVideo =
+      file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogv)$/i.test(file.name);
+    if (!isVideo) {
+      setSelectedFile(null);
+      setVideoUrl(null);
+      setDuration(0);
+      setMessage('Video files only (MP4, MOV, WebM).');
+      e.target.value = '';
+      return;
+    }
     const url = URL.createObjectURL(file);
     setSelectedFile(file);
     setVideoUrl(url);
@@ -609,7 +626,7 @@ export function UploadModal({
       <form onSubmit={handlePublish} className="space-y-2.5">
         <input
           type="file"
-          accept="video/*"
+          accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/*"
           onChange={handleFileChange}
           className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3"
         />

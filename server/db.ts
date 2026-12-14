@@ -71,6 +71,13 @@ db.exec(`
     PRIMARY KEY (actor_id, video_id)
   );
 
+  CREATE TABLE IF NOT EXISTS video_bookmarks (
+    actor_id TEXT NOT NULL,
+    video_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (actor_id, video_id)
+  );
+
   CREATE TABLE IF NOT EXISTS chats (
     id TEXT PRIMARY KEY,
     video_id INTEGER NOT NULL,

@@ -21,7 +21,10 @@ import { PlayerModal } from './components/PlayerModal';
 import { ProfileModal } from './components/ProfileModal';
 import {
   buildDefaultChats,
+  FEED_CATEGORIES,
+  FeedCategoryFilter,
   INITIAL_STATE,
+  matchesFeedCategory,
   parseCreatorKey,
   resolveCreator,
   rid,
@@ -47,6 +50,7 @@ export default function App() {
   const [likeCounts, setLikeCounts] = useState<Record<number, number>>({});
   const [modal, setModal] = useState<ModalState>({ type: 'none' });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<FeedCategoryFilter>('all');
 
   // Feed sequence IDs (featured 6 first matching the screenshots, then infinite shuffled batches)
   const [feedIds, setFeedIds] = useState<number[]>(() => [1, 4, 7, 10, 13, 16]);
@@ -67,6 +71,20 @@ export default function App() {
     allVideos.forEach((v) => map.set(v.id, v));
     return map;
   }, [allVideos]);
+
+  const displayedVideos = useMemo(() => {
+    if (categoryFilter === 'all') {
+      return feedIds
+        .map((id) => videoMap.get(id))
+        .filter((v): v is VideoItem => Boolean(v));
+    }
+    if (categoryFilter === 'saved') {
+      return state.saved
+        .map((id) => videoMap.get(id))
+        .filter((v): v is VideoItem => Boolean(v));
+    }
+    return allVideos.filter((v) => matchesFeedCategory(v, categoryFilter));
+  }, [allVideos, categoryFilter, feedIds, state.saved, videoMap]);
 
   const updateState = useCallback((updater: (prev: AppState) => AppState) => {
     setState((prev) => updater(prev));
@@ -104,6 +122,7 @@ export default function App() {
       users: boot.users || {},
       f: boot.f || [],
       l: boot.l || [],
+      saved: boot.saved || [],
       chatLikes: boot.chatLikes || [],
       chats: boot.chats || {},
       notifications: boot.notifications?.length ? boot.notifications : prev.notifications,
@@ -150,6 +169,7 @@ export default function App() {
   }, [allVideos]);
 
   useEffect(() => {
+    if (categoryFilter !== 'all') return;
     const el = endRef.current;
     if (!el) return;
     const observer = new IntersectionObserver(
@@ -162,7 +182,7 @@ export default function App() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadMoreFeed]);
+  }, [categoryFilter, loadMoreFeed]);
 
   // Poll briefly while a withdrawal is processing on the server
   useEffect(() => {
@@ -245,6 +265,19 @@ export default function App() {
         }));
       })
       .catch(() => {});
+  };
+
+  const handleBookmark = (videoId: number) => {
+    const isAlreadySaved = state.saved.includes(videoId);
+    updateState((prev) => {
+      const exists = prev.saved.includes(videoId);
+      return {
+        ...prev,
+        saved: exists ? prev.saved.filter((x) => x !== videoId) : [videoId, ...prev.saved],
+      };
+    });
+    showToast(isAlreadySaved ? 'Removed from Saved collection' : 'Saved to your collection');
+    void api.toggleBookmark(videoId).catch(() => {});
   };
 
   const handleAddReply = (videoId: number, parentId: string | null, text: string) => {
@@ -565,26 +598,69 @@ export default function App() {
 
         {/* Infinite Feed */}
         <main>
+          <nav
+            aria-label="Filter videos by category"
+            className="flex items-center gap-1 p-1 mt-1 mb-2 bg-[#171a26] border border-[#23263a] rounded-[14px] overflow-x-auto"
+          >
+            {FEED_CATEGORIES.map((cat) => {
+              const active = categoryFilter === cat.id;
+              const label =
+                cat.id === 'saved' && state.saved.length > 0
+                  ? `${cat.label} (${state.saved.length})`
+                  : cat.label;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setCategoryFilter(cat.id)}
+                  className={`flex-1 min-h-[40px] px-2.5 py-2 rounded-[10px] text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#7c3aed] text-white'
+                      : 'text-[#a9adbb] hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
           <DisclaimerBanner />
-          {feedIds.map((id, index) => {
-            const video = videoMap.get(id);
-            if (!video) return null;
-            return (
+
+          {displayedVideos.length === 0 ? (
+            <div className="mt-6 p-6 rounded-[16px] bg-[#171a26] border border-[#23263a] text-center">
+              <p className="text-sm text-[#a9adbb] mb-3">
+                {categoryFilter === 'saved'
+                  ? 'No saved videos yet. Tap the bookmark icon on any video to save it to your collection.'
+                  : 'No videos found in this category yet.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setCategoryFilter('all')}
+                className="px-4 py-2 rounded-[10px] bg-[#7c3aed] text-white text-sm font-semibold hover:bg-[#6d28d9] transition-colors cursor-pointer"
+              >
+                Show All Videos
+              </button>
+            </div>
+          ) : (
+            displayedVideos.map((video, index) => (
               <FeedCard
-                key={`${id}-${index}`}
+                key={`${categoryFilter}-${video.id}-${index}`}
                 video={video}
                 state={state}
                 onPlay={handlePlay}
                 onProfile={(creatorKey) => setModal({ type: 'profile', creatorKey })}
                 onFollow={handleFollow}
                 onLike={handleLike}
+                onBookmark={handleBookmark}
                 onShare={handleShare}
                 onAdInfo={(videoId) => setModal({ type: 'adform', videoId })}
                 onAddReply={handleAddReply}
                 onToggleChatLike={handleToggleChatLike}
               />
-            );
-          })}
+            ))
+          )}
         </main>
 
         <div ref={endRef} className="h-[1px]" />
@@ -600,6 +676,7 @@ export default function App() {
           onProfile={(creatorKey) => setModal({ type: 'profile', creatorKey })}
           onFollow={handleFollow}
           onLike={handleLike}
+          onBookmark={handleBookmark}
           onShare={handleShare}
           onNext={handleNextVideo}
           onAdEvent={handleAdEvent}

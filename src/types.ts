@@ -120,6 +120,7 @@ export interface AppState {
   users?: Record<string, PublicUserProfile>;
   f: string[]; // followed creator keys
   l: number[]; // liked video ids
+  saved: number[]; // bookmarked/saved video ids
   vw: number[]; // viewed video ids
   n: number[]; // legacy read notification indices
   notifications: AppNotification[];
@@ -140,7 +141,7 @@ export interface AppState {
 export type ModalState =
   | { type: 'none' }
   | { type: 'play'; videoId: number }
-  | { type: 'profile'; creatorKey: string; initialTab?: 'videos' | 'likes' | 'about' | 'wallet' }
+  | { type: 'profile'; creatorKey: string; initialTab?: 'videos' | 'likes' | 'saved' | 'about' | 'wallet' }
   | { type: 'share'; videoId: number }
   | { type: 'search' }
   | { type: 'notif' }

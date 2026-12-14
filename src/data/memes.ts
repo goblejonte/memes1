@@ -18,6 +18,46 @@ export const PACKAGES: Record<number, { imp: number; dur: number; skip: number }
   2500: { imp: 800, dur: 10, skip: 5 },
 };
 
+export type FeedCategoryFilter = 'all' | 'comedy' | 'gaming' | 'tech' | 'animals' | 'saved';
+
+export const FEED_CATEGORIES: { id: FeedCategoryFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'comedy', label: 'Comedy' },
+  { id: 'gaming', label: 'Gaming' },
+  { id: 'tech', label: 'Tech' },
+  { id: 'animals', label: 'Animals' },
+  { id: 'saved', label: 'Saved' },
+];
+
+export function matchesFeedCategory(video: VideoItem, filter: FeedCategoryFilter): boolean {
+  if (filter === 'all') return true;
+
+  const catName = CATS[video.c]?.name || '';
+  const haystack = `${catName} ${video.t} ${video.text} ${video.description || ''}`.toLowerCase();
+
+  switch (filter) {
+    case 'gaming':
+      return video.c === 4 || /\b(gam(e|er|ing)|lag|clutch|rage|fps|xbox|ps5|controller)\b/.test(haystack);
+    case 'tech':
+      return (
+        video.c === 0 ||
+        /\b(ai|bot|tech|future|email|network|code|coding|app|software|cyber|robot)\b/.test(haystack)
+      );
+    case 'animals':
+      return (
+        video.c === 5 ||
+        /\b(animal|pet|pets|cat|cats|dog|dogs|doggo|puppy|kitten|lion|snack)\b/.test(haystack)
+      );
+    case 'comedy':
+      return (
+        [1, 2, 3, 6, 7, 8, 9, 10, 11].includes(video.c) ||
+        /\b(comedy|funny|laugh|meme|joke|mood|monday|lol|boss|twist|replay)\b/.test(haystack)
+      );
+    case 'saved':
+      return true;
+  }
+}
+
 export const CATS: CategoryDef[] = [
   {
     name: 'AI & LIFE',
@@ -198,21 +238,23 @@ export function buildSeedVideos(): VideoItem[] {
         u: (ci + k) % 6,
         t,
         c: ci,
-        dur: 60,
+        dur: 8,
         views: Math.floor(3000 + rnd() * 13000),
         likes: Math.floor(800 + rnd() * 2600),
         shares: Math.floor(300 + rnd() * 700),
         text: c.overlayText,
         aspectRatio: id % 2 === 1 ? '16:9' : '9:16',
+        file: true,
+        url: `/api/videos/${id}/mp4`,
       });
     });
   });
 
-  if (list[0]) Object.assign(list[0], { dur: 60, views: 12500, likes: 2100, shares: 728 });
-  if (list[3]) Object.assign(list[3], { dur: 60, views: 8700, likes: 1600, shares: 503 });
-  if (list[6]) Object.assign(list[6], { dur: 60, views: 15200, likes: 3100, shares: 995 });
-  if (list[9]) Object.assign(list[9], { dur: 60, views: 10800, likes: 1900, shares: 611 });
-  if (list[12]) Object.assign(list[12], { dur: 60, views: 9600, likes: 1500, shares: 472 });
+  if (list[0]) Object.assign(list[0], { dur: 8, views: 12500, likes: 2100, shares: 728 });
+  if (list[3]) Object.assign(list[3], { dur: 8, views: 8700, likes: 1600, shares: 503 });
+  if (list[6]) Object.assign(list[6], { dur: 8, views: 15200, likes: 3100, shares: 995 });
+  if (list[9]) Object.assign(list[9], { dur: 8, views: 10800, likes: 1900, shares: 611 });
+  if (list[12]) Object.assign(list[12], { dur: 8, views: 9600, likes: 1500, shares: 472 });
   return list;
 }
 
@@ -348,6 +390,7 @@ export const INITIAL_STATE: AppState = {
   users: {},
   f: [],
   l: [],
+  saved: [],
   vw: [],
   n: [],
   notifications: INITIAL_NOTIFICATIONS,

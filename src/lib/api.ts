@@ -78,6 +78,7 @@ export interface BootstrapPayload {
   extraLikes: Record<number, number>;
   f: string[];
   l: number[];
+  saved: number[];
   chatLikes: string[];
   chats: Record<number, ChatMessage[]>;
   notifications: AppNotification[];
@@ -162,6 +163,11 @@ export const api = {
 
   toggleLike: (videoId: number) =>
     apiFetch<{ liked: boolean; extraLikes: number }>(`/api/videos/${videoId}/like`, {
+      method: 'POST',
+    }),
+
+  toggleBookmark: (videoId: number) =>
+    apiFetch<{ saved: boolean }>(`/api/videos/${videoId}/bookmark`, {
       method: 'POST',
     }),
 
