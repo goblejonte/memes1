@@ -15,7 +15,6 @@ import {
 } from './server/db.ts';
 import {
   ensureSeedMp4,
-  normalizeUploadToMp4,
   prewarmSeedMp4s,
   streamMp4WithRange,
 } from './server/mp4.ts';
@@ -24,6 +23,10 @@ const PORT = 3000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const USERNAME_RE = /^[a-zA-Z0-9_]{2,20}$/;
 const PHONE_RE = /^(?:\+?254|0)?[17]\d{8}$/;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
+const SESSION_COOKIE_NAME = 'mc_session';
+const ADMIN_COOKIE_NAME = 'mc_admin';
 
 const PACKAGES: Record<number, { imp: number; dur: number; skip: number }> = {
   500: { imp: 100, dur: 6, skip: 3 },
@@ -31,16 +34,24 @@ const PACKAGES: Record<number, { imp: number; dur: number; skip: number }> = {
   2500: { imp: 800, dur: 10, skip: 5 },
 };
 
-const MIME_TO_EXT: Record<string, string> = {
+const IMAGE_MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/jpg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',
   'image/gif': '.gif',
+};
+
+const VIDEO_MIME_TO_EXT: Record<string, string> = {
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'video/quicktime': '.mov',
   'video/ogg': '.ogv',
+};
+
+const MIME_TO_EXT: Record<string, string> = {
+  ...IMAGE_MIME_TO_EXT,
+  ...VIDEO_MIME_TO_EXT,
 };
 
 interface AuthSession {
@@ -85,10 +96,54 @@ function sanitizeAvatarInput(avatar?: string): string {
   return trimmed.slice(0, 12) || '😹';
 }
 
-function getAuthSession(req: Request): AuthSession | null {
+function parseCookies(req: Request): Record<string, string> {
+  const raw = req.header('cookie') || '';
+  const map: Record<string, string> = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      map[k] = decodeURIComponent(v);
+    } catch {
+      map[k] = v;
+    }
+  }
+  return map;
+}
+
+function isHttpsReq(req: Request): boolean {
+  return req.secure || req.header('x-forwarded-proto') === 'https';
+}
+
+function setSessionCookie(res: Response, req: Request, name: string, value: string, maxAgeSec: number) {
+  const encoded = encodeURIComponent(value);
+  if (isHttpsReq(req)) {
+    const isCrossSite = req.header('sec-fetch-site') === 'cross-site';
+    if (isCrossSite) {
+      res.append(
+        'Set-Cookie',
+        `${name}=${encoded}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+      );
+    } else {
+      res.append(
+        'Set-Cookie',
+        `${name}=${encoded}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=Lax`
+      );
+    }
+  } else {
+    res.append('Set-Cookie', `${name}=${encoded}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`);
+  }
+}
+
+function getAuthSession(req: Request, preferAdmin = false): AuthSession | null {
+  const cookies = parseCookies(req);
   const header = req.header('authorization') || '';
-  if (!header.startsWith('Bearer ')) return null;
-  const rawToken = header.slice(7).trim();
+  const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const rawToken = preferAdmin
+    ? bearerToken || cookies[ADMIN_COOKIE_NAME] || ''
+    : cookies[SESSION_COOKIE_NAME] || bearerToken || '';
   if (!rawToken || rawToken.length < 16) return null;
   const tokenHash = hashToken(rawToken);
   const row = db
@@ -125,7 +180,7 @@ function createSession(username: string, isAdmin: boolean): string {
 }
 
 function requireUser(req: Request, res: Response): AuthSession | null {
-  const session = getAuthSession(req);
+  const session = getAuthSession(req, false);
   if (!session || !session.username || session.username === '__admin__') {
     res.status(401).json({ error: 'Please create a profile or log in first.' });
     return null;
@@ -134,7 +189,7 @@ function requireUser(req: Request, res: Response): AuthSession | null {
 }
 
 function requireAdmin(req: Request, res: Response): AuthSession | null {
-  const session = getAuthSession(req);
+  const session = getAuthSession(req, true);
   if (!session || !session.isAdmin) {
     res.status(403).json({ error: 'Admin authorization required.' });
     return null;
@@ -464,28 +519,74 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
+  // CSRF check for mutating /api/* requests
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const method = req.method.toUpperCase();
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+      const origin = req.header('origin');
+      const expectedHost = req.header('x-forwarded-host') || req.header('host') || '';
+      let valid = false;
+      if (origin && expectedHost) {
+        try {
+          if (new URL(origin).host === expectedHost) valid = true;
+        } catch {
+          valid = false;
+        }
+      }
+      if (!valid && req.header('x-requested-with') === 'fetch') {
+        valid = true;
+      }
+      if (!valid) {
+        res.status(403).json({ error: 'Invalid request origin.' });
+        return;
+      }
+    }
+    next();
+  });
+
   // Raw media upload route (must be before express.json)
   app.post(
     '/api/media/upload',
     express.raw({
-      type: ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg', 'image/*'],
-      limit: '60mb',
+      type: [
+        'video/mp4',
+        'video/webm',
+        'video/quicktime',
+        'video/ogg',
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+      ],
+      limit: '11mb',
     }),
-    async (req: Request, res: Response) => {
+    (req: Request, res: Response) => {
       const session = requireUser(req, res);
       if (!session) return;
 
       const contentType = (req.header('content-type') || '').split(';')[0].trim().toLowerCase();
-      const ext = MIME_TO_EXT[contentType];
-      if (!ext) {
-        res.status(400).json({ error: 'Unsupported media format.' });
+      const isVideo = Boolean(VIDEO_MIME_TO_EXT[contentType]);
+      const isImage = Boolean(IMAGE_MIME_TO_EXT[contentType]);
+      if (!isVideo && !isImage) {
+        res.status(400).json({
+          error: 'Unsupported file type. Upload MP4/WebM/MOV video or JPG/PNG/WebP/GIF image.',
+        });
         return;
       }
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
         res.status(400).json({ error: 'Empty media file.' });
         return;
       }
+      const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+      if (req.body.length > maxBytes) {
+        res.status(413).json({
+          error: isVideo ? 'Video must be 10 MB or smaller.' : 'Image must be 5 MB or smaller.',
+        });
+        return;
+      }
 
+      const ext = isVideo ? VIDEO_MIME_TO_EXT[contentType] : IMAGE_MIME_TO_EXT[contentType];
       const fileBase = crypto.randomUUID();
       const filename = `${fileBase}${ext}`;
       const targetPath = path.resolve(UPLOADS_DIR, filename);
@@ -494,12 +595,6 @@ async function startServer() {
         return;
       }
       fs.writeFileSync(targetPath, req.body);
-
-      if (contentType.startsWith('video/')) {
-        const mp4Url = await normalizeUploadToMp4(targetPath, fileBase);
-        res.status(201).json({ url: mp4Url });
-        return;
-      }
 
       res.status(201).json({ url: `/uploads/${filename}` });
     }
@@ -621,6 +716,7 @@ async function startServer() {
         });
 
         const token = createSession(clean, false);
+        setSessionCookie(res, req, SESSION_COOKIE_NAME, token, Math.floor(SESSION_TTL_MS / 1000));
         res.status(201).json({
           token,
           created: true,
@@ -670,6 +766,7 @@ async function startServer() {
 
       const token = createSession(existing.username, false);
       addAuditLog(`LOGIN @${existing.username}`);
+      setSessionCookie(res, req, SESSION_COOKIE_NAME, token, Math.floor(SESSION_TTL_MS / 1000));
       res.json({
         token,
         created: false,
@@ -684,10 +781,11 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
-    const session = getAuthSession(req);
+    const session = getAuthSession(req, false);
     if (session) {
       db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(session.tokenHash);
     }
+    setSessionCookie(res, req, SESSION_COOKIE_NAME, '', 0);
     res.json({ ok: true });
   });
 
@@ -1115,15 +1213,31 @@ async function startServer() {
         return;
       }
 
+      if (!/^u[0-5]$/.test(owner)) {
+        if (!owner.startsWith('me:')) {
+          res.status(400).json({ error: 'Invalid creator host.' });
+          return;
+        }
+        const hostExists = db
+          .prepare('SELECT 1 FROM users WHERE username_lower = ?')
+          .get(owner.slice(3).toLowerCase());
+        if (!hostExists) {
+          res.status(400).json({ error: 'Target creator profile does not exist.' });
+          return;
+        }
+      }
+
       const img = rawImg.startsWith('data:image/') ? saveDataUrlImage(rawImg) : rawImg;
+      const session = getAuthSession(req, false);
+      const buyerActor = getActorId(req, session);
       const pkg = PACKAGES[amt];
       const id = rid('MC-');
 
       runInTransaction(() => {
         db.prepare(
-          `INSERT INTO ad_orders (id, adv, text, img, amt, phone, owner, vt, st, receipt, co, left_imp, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_payment', NULL, NULL, ?, ?)`
-        ).run(id, adv, text, img, amt, phone, owner, vt, pkg.imp, new Date().toISOString());
+          `INSERT INTO ad_orders (id, adv, text, img, amt, phone, owner, buyer_actor, vt, st, receipt, co, left_imp, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_payment', NULL, NULL, ?, ?)`
+        ).run(id, adv, text, img, amt, phone, owner, buyerActor, vt, pkg.imp, new Date().toISOString());
         addAuditLog(`POST /orders -> ${id} (awaiting_payment)`);
       });
 
@@ -1155,6 +1269,11 @@ async function startServer() {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
+    const actorId = getActorId(req, getAuthSession(req, false));
+    if (order.buyer_actor && order.buyer_actor !== actorId) {
+      res.status(403).json({ error: 'You can only manage your own ad order.' });
+      return;
+    }
     const co = rid('ws_CO_');
     db.prepare('UPDATE ad_orders SET co = ? WHERE id = ?').run(co, orderId);
     addAuditLog(`POST /mpesa/stkpush ${co} to ${order.phone}`);
@@ -1169,6 +1288,11 @@ async function startServer() {
       | undefined;
     if (!order) {
       res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const actorId = getActorId(req, getAuthSession(req, false));
+    if (order.buyer_actor && order.buyer_actor !== actorId) {
+      res.status(403).json({ error: 'You can only complete your own ad order.' });
       return;
     }
 
@@ -1197,18 +1321,31 @@ async function startServer() {
       res.status(400).json({ error: 'Enter the 8-12 character M-Pesa code.' });
       return;
     }
+    const order = db.prepare('SELECT * FROM ad_orders WHERE id = ?').get(orderId) as
+      | Record<string, any>
+      | undefined;
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const actorId = getActorId(req, getAuthSession(req, false));
+    if (order.buyer_actor && order.buyer_actor !== actorId) {
+      res.status(403).json({ error: 'You can only submit payment for your own order.' });
+      return;
+    }
+    if (order.st === 'paid' || order.st === 'collected_100') {
+      res.status(409).json({ error: 'Order is already paid.' });
+      return;
+    }
     const dup = db.prepare('SELECT id FROM ad_orders WHERE receipt = ?').get(code);
     if (dup) {
       res.status(409).json({ error: 'That code was already used.' });
       return;
     }
-    const updated = db
-      .prepare("UPDATE ad_orders SET receipt = ?, st = 'pending_review' WHERE id = ?")
-      .run(code, orderId);
-    if (updated.changes === 0) {
-      res.status(404).json({ error: 'Order not found.' });
-      return;
-    }
+    db.prepare("UPDATE ad_orders SET receipt = ?, st = 'pending_review' WHERE id = ?").run(
+      code,
+      orderId
+    );
     addAuditLog(`POST /orders/${orderId}/till ${code} (pending_review)`);
     res.json({ ok: true });
   });
@@ -1273,14 +1410,16 @@ async function startServer() {
   });
 
   // Admin PIN Setup / Claim & Unlock (per security guidelines)
-  app.get('/api/admin/status', (_req: Request, res: Response) => {
+  app.get('/api/admin/status', (req: Request, res: Response) => {
     const envPin = (process.env.ADMIN_PIN || '').trim();
     const claimedRow = db
       .prepare("SELECT value FROM app_config WHERE key = 'admin_pin_hash'")
       .get() as { value: string } | undefined;
+    const adminSession = getAuthSession(req, true);
     res.json({
       configured: Boolean(envPin),
       claimed: Boolean(claimedRow?.value),
+      unlocked: Boolean(adminSession?.isAdmin),
     });
   });
 
@@ -1306,6 +1445,7 @@ async function startServer() {
     db.prepare("INSERT INTO app_config (key, value) VALUES ('admin_pin_hash', ?)").run(hash);
     const adminToken = createSession('__admin__', true);
     addAuditLog('ADMIN PASSCODE CLAIMED');
+    setSessionCookie(res, req, ADMIN_COOKIE_NAME, adminToken, Math.floor(SESSION_TTL_MS / 1000));
     res.status(201).json({ adminToken });
   });
 
@@ -1324,6 +1464,7 @@ async function startServer() {
         return;
       }
       const adminToken = createSession('__admin__', true);
+      setSessionCookie(res, req, ADMIN_COOKIE_NAME, adminToken, Math.floor(SESSION_TTL_MS / 1000));
       res.json({ adminToken });
       return;
     }
@@ -1340,6 +1481,7 @@ async function startServer() {
       return;
     }
     const adminToken = createSession('__admin__', true);
+    setSessionCookie(res, req, ADMIN_COOKIE_NAME, adminToken, Math.floor(SESSION_TTL_MS / 1000));
     res.json({ adminToken });
   });
 

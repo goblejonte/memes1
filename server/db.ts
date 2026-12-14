@@ -114,6 +114,7 @@ db.exec(`
     amt INTEGER NOT NULL,
     phone TEXT NOT NULL,
     owner TEXT NOT NULL,
+    buyer_actor TEXT,
     vt TEXT NOT NULL,
     st TEXT NOT NULL,
     receipt TEXT,
@@ -155,6 +156,12 @@ db.exec(`
     entry TEXT NOT NULL
   );
 `);
+
+try {
+  db.exec('ALTER TABLE ad_orders ADD COLUMN buyer_actor TEXT');
+} catch {
+  // column already exists
+}
 
 // Seed initial auto-increment offset for uploaded videos so they never collide with seed IDs 1..36
 const seqRow = db

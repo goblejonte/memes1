@@ -31,6 +31,11 @@ export async function ensureSeedMp4(videoId: number): Promise<string | null> {
   const seed = SEED_VIDEOS.find((v) => v.id === videoId);
   if (!seed) return null;
 
+  const staticPath = path.resolve(process.cwd(), 'public', 'seed-mp4', `seed_${videoId}.mp4`);
+  if (fs.existsSync(staticPath) && fs.statSync(staticPath).size > 1024) {
+    return staticPath;
+  }
+
   const outPath = path.resolve(SEED_MP4_DIR, `seed_${videoId}.mp4`);
   if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1024) {
     return outPath;
@@ -190,8 +195,17 @@ export function streamMp4WithRange(
   const stat = fs.statSync(filePath);
   const total = stat.size;
 
+  const lower = filePath.toLowerCase();
+  const mime = lower.endsWith('.webm')
+    ? 'video/webm'
+    : lower.endsWith('.mov')
+      ? 'video/quicktime'
+      : lower.endsWith('.ogv')
+        ? 'video/ogg'
+        : 'video/mp4';
+
   res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Content-Type', mime);
   res.setHeader('Cache-Control', 'public, max-age=86400');
 
   if (downloadFilename) {

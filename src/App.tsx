@@ -99,10 +99,11 @@ export default function App() {
     setViewCounts(boot.extraViews || {});
     setShareCounts(boot.extraShares || {});
 
+    const likedList = Array.isArray(boot.l) ? boot.l : [];
     const othersLikes: Record<number, number> = {};
     Object.entries(boot.extraLikes || {}).forEach(([idStr, total]) => {
       const id = Number(idStr);
-      othersLikes[id] = Math.max(0, Number(total) - (boot.l.includes(id) ? 1 : 0));
+      othersLikes[id] = Math.max(0, Number(total) - (likedList.includes(id) ? 1 : 0));
     });
     setLikeCounts(othersLikes);
 
@@ -727,9 +728,14 @@ export default function App() {
               : setModal({ type: 'auth' })
           }
           onLogout={() => {
-            void api.logout().catch(() => {});
             updateState((prev) => ({ ...prev, me: null, orders: [], tx: [] }));
             closeModal();
+            void api
+              .logout()
+              .catch(() => {})
+              .finally(() => {
+                void refreshBootstrap();
+              });
           }}
         />
       )}
@@ -814,9 +820,14 @@ export default function App() {
             }
           }}
           onLogout={() => {
-            void api.logout().catch(() => {});
             updateState((prev) => ({ ...prev, me: null, orders: [], tx: [] }));
             closeModal();
+            void api
+              .logout()
+              .catch(() => {})
+              .finally(() => {
+                void refreshBootstrap();
+              });
           }}
           onOpenAdmin={() => setModal({ type: 'admin_pin' })}
         />

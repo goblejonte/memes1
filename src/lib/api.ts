@@ -43,6 +43,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   headers.set('x-visitor-id', getVisitorId());
+  headers.set('X-Requested-With', 'fetch');
   const token = useAdminToken ? adminToken : authToken;
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -51,7 +52,11 @@ async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, credentials: 'same-origin', headers });
+  const contentType = res.headers.get('content-type') || '';
+  if (res.ok && !contentType.includes('application/json')) {
+    throw new Error('Backend API is not responding with JSON.');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`) as Error & {
@@ -122,37 +127,101 @@ export const api = {
       }
     ),
 
-  uploadMediaFile: async (file: File): Promise<string> => {
-    const headers: Record<string, string> = {
-      'Content-Type': file.type || 'video/mp4',
-      'x-visitor-id': getVisitorId(),
-    };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
+  uploadMediaFile: (
+    file: File,
+    options?: { signal?: AbortSignal; onProgress?: (progress: number) => void }
+  ): Promise<string> => {
+    if (file.size > 10 * 1024 * 1024) {
+      return Promise.reject(new Error('Video must be 10 MB or smaller.'));
     }
-    const res = await fetch('/api/media/upload', {
-      method: 'POST',
-      headers,
-      body: file,
+
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Upload cancelled.', 'AbortError'));
+    }
+
+    return new Promise<string>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort);
+      };
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onAbort = () => {
+        xhr.abort();
+        fail(new DOMException('Upload cancelled.', 'AbortError'));
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      xhr.open('POST', '/api/media/upload', true);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
+      xhr.setRequestHeader('x-visitor-id', getVisitorId());
+      xhr.setRequestHeader('X-Requested-With', 'fetch');
+      if (authToken) {
+        xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+      }
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          options?.onProgress?.(Math.min(1, Math.max(0, ev.loaded / ev.total)));
+        }
+      };
+
+      xhr.onload = () => {
+        if (settled) return;
+        let data: { url?: string; error?: string } = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data.url) {
+          settled = true;
+          cleanup();
+          options?.onProgress?.(1);
+          resolve(data.url);
+        } else {
+          fail(new Error(data.error || `Media upload failed (${xhr.status}).`));
+        }
+      };
+
+      xhr.onerror = () => {
+        fail(new Error('Network error while uploading media.'));
+      };
+
+      xhr.onabort = () => {
+        fail(new DOMException('Upload cancelled.', 'AbortError'));
+      };
+
+      xhr.send(file);
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || 'Media upload failed.');
-    }
-    return data.url as string;
   },
 
-  publishVideo: (payload: {
-    title: string;
-    cat: number;
-    dur: number;
-    aspectRatio: '9:16' | '16:9';
-    videoUrl: string;
-    thumbDataUrl?: string;
-  }) =>
+  publishVideo: (
+    payload: {
+      title: string;
+      cat: number;
+      dur: number;
+      aspectRatio: '9:16' | '16:9';
+      videoUrl: string;
+      thumbDataUrl?: string;
+    },
+    signal?: AbortSignal
+  ) =>
     apiFetch<{ video: VideoItem; notification: AppNotification }>('/api/videos', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     }),
 
   recordView: (videoId: number) =>
@@ -248,7 +317,7 @@ export const api = {
     }),
 
   adminStatus: () =>
-    apiFetch<{ configured: boolean; claimed: boolean }>('/api/admin/status'),
+    apiFetch<{ configured: boolean; claimed: boolean; unlocked?: boolean }>('/api/admin/status'),
 
   adminClaim: async (pin: string) => {
     const res = await apiFetch<{ adminToken: string }>('/api/admin/claim', {

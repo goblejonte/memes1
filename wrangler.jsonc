@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "memes1",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2025-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/uploads/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "memes1-db",
+      // Replace with your real D1 database_id from `npx wrangler d1 create memes1-db`
+      "database_id": "18a803d0-ceb6-4791-9df2-0e34d1e26de8",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "UPLOADS_KV",
+      "id": "18100b8dd7984c748a37ac67d2a4b219"
+    }
+  ]
+}

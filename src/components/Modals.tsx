@@ -9,6 +9,12 @@ import {
   USERS,
 } from '../data/memes';
 import { api } from '../lib/api';
+import {
+  isCancelError,
+  MAX_INPUT_VIDEO_BYTES,
+  MAX_VIDEO_DURATION_SECONDS,
+  prepareVideoForUpload,
+} from '../lib/videoCompress';
 import { AdOrder, AppNotification, AppState, ModalState, VideoItem } from '../types';
 import { AvatarDisplay, isImageAvatar, processAvatarFile } from './AvatarDisplay';
 import { DisclaimerBanner } from './DisclaimerBanner';
@@ -526,21 +532,50 @@ export function UploadModal({
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [fileSize, setFileSize] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [message, setMessage] = useState('Supports 9:16 & 16:9 · Max 60 seconds.');
+  const [message, setMessage] = useState(
+    'Supports 9:16 & 16:9 · Max 60s · Up to 100 MB (compressed to ≤ 10 MB MP4).'
+  );
   const [publishing, setPublishing] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
+  const [progressStage, setProgressStage] = useState('');
 
   const previewRef = useRef<HTMLVideoElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (videoUrl) {
+        URL.revokeObjectURL(videoUrl);
+      }
+    };
+  }, [videoUrl]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const isVideo =
-      file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogv)$/i.test(file.name);
+      file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogv|mkv)$/i.test(file.name);
     if (!isVideo) {
       setSelectedFile(null);
       setVideoUrl(null);
+      setFileSize(0);
       setDuration(0);
       setMessage('Video files only (MP4, MOV, WebM).');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_INPUT_VIDEO_BYTES) {
+      setSelectedFile(null);
+      setVideoUrl(null);
+      setFileSize(0);
+      setDuration(0);
+      setMessage('Original video must be 100 MB or smaller.');
       e.target.value = '';
       return;
     }
@@ -549,22 +584,31 @@ export function UploadModal({
     setVideoUrl(url);
     setFileSize(file.size);
     setDuration(0);
+    setProgressPct(0);
+    setProgressStage('');
     setMessage('Checking video...');
+  };
+
+  const handleCancelProcessing = () => {
+    if (!publishing) return;
+    abortRef.current?.abort();
   };
 
   const handlePublish = (e: React.FormEvent) => {
     e.preventDefault();
+    if (publishing) return;
+
     const vid = previewRef.current;
     if (!selectedFile || !videoUrl || !vid || !duration) {
       setMessage('Choose a valid video first.');
       return;
     }
-    if (duration > 60.5) {
+    if (duration > MAX_VIDEO_DURATION_SECONDS + 0.5) {
       setMessage('Video exceeds 60 seconds.');
       return;
     }
-    if (fileSize > 60e6) {
-      setMessage('File over 60 MB.');
+    if (fileSize > MAX_INPUT_VIDEO_BYTES) {
+      setMessage('Original video must be 100 MB or smaller.');
       return;
     }
     if (!title.trim()) {
@@ -572,10 +616,14 @@ export function UploadModal({
       return;
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     setPublishing(true);
-    setMessage('Uploading video to backend…');
+    setProgressPct(0);
+    setProgressStage('Compressing video (H.264/AAC MP4)…');
+    setMessage('Preparing video in browser…');
 
-    const captureAndUpload = async () => {
+    const captureCompressAndUpload = async () => {
       try {
         const c = document.createElement('canvas');
         c.width = 640;
@@ -585,19 +633,62 @@ export function UploadModal({
           ctx.drawImage(vid, 0, 0, 640, 280);
         }
         const thumbDataUrl = c.toDataURL('image/jpeg', 0.7);
-        const uploadedVideoUrl = await api.uploadMediaFile(selectedFile);
-        const published = await api.publishVideo({
-          title: title.trim(),
-          cat: catIndex,
-          dur: Math.min(60, Math.max(1, Math.round(duration))),
-          aspectRatio,
-          videoUrl: uploadedVideoUrl,
-          thumbDataUrl,
+
+        const prepared = await prepareVideoForUpload(selectedFile, {
+          signal: controller.signal,
+          onProgress: (p) => {
+            setProgressStage('Compressing video…');
+            setProgressPct(Math.round(p * 70));
+          },
         });
+
+        const uploadMb = (prepared.file.size / (1024 * 1024)).toFixed(1);
+        if (prepared.notice) {
+          setMessage(prepared.notice);
+        } else {
+          setMessage(`Compressed to ${uploadMb} MB MP4. Uploading…`);
+        }
+
+        const basePct = prepared.compressed ? 70 : 0;
+        const spanPct = prepared.compressed ? 25 : 95;
+        setProgressStage(`Uploading (${uploadMb} MB)…`);
+        setProgressPct(basePct);
+
+        const uploadedVideoUrl = await api.uploadMediaFile(prepared.file, {
+          signal: controller.signal,
+          onProgress: (p) => {
+            setProgressPct(Math.round(basePct + p * spanPct));
+          },
+        });
+
+        setProgressStage('Publishing…');
+        setProgressPct(98);
+
+        const published = await api.publishVideo(
+          {
+            title: title.trim(),
+            cat: catIndex,
+            dur: Math.min(MAX_VIDEO_DURATION_SECONDS, Math.max(1, Math.round(duration))),
+            aspectRatio,
+            videoUrl: uploadedVideoUrl,
+            thumbDataUrl,
+          },
+          controller.signal
+        );
+
+        setProgressPct(100);
+        abortRef.current = null;
         onPublish(published);
       } catch (err) {
+        abortRef.current = null;
         setPublishing(false);
-        setMessage(err instanceof Error ? err.message : 'Upload failed.');
+        setProgressPct(0);
+        setProgressStage('');
+        if (isCancelError(err)) {
+          setMessage('Upload cancelled.');
+        } else {
+          setMessage(err instanceof Error ? err.message : 'Upload failed.');
+        }
       }
     };
 
@@ -606,7 +697,7 @@ export function UploadModal({
       if (started) return;
       started = true;
       vid.onseeked = null;
-      void captureAndUpload();
+      void captureCompressAndUpload();
     };
 
     const targetTime = Math.min(0.5, duration / 2);
@@ -620,15 +711,21 @@ export function UploadModal({
   };
 
   return (
-    <ModalShell onClose={onClose}>
+    <ModalShell
+      onClose={() => {
+        abortRef.current?.abort();
+        onClose();
+      }}
+    >
       <h3 className="text-xl font-bold mb-2 pr-8">Upload funny video</h3>
       <DisclaimerBanner compact />
       <form onSubmit={handlePublish} className="space-y-2.5">
         <input
           type="file"
-          accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/*"
+          accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-m4v,video/*"
           onChange={handleFileChange}
-          className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3"
+          disabled={publishing}
+          className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3 disabled:opacity-60"
         />
         <div>
           <input
@@ -636,7 +733,8 @@ export function UploadModal({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Short title + emoji 😂"
             maxLength={36}
-            className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3"
+            disabled={publishing}
+            className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3 disabled:opacity-60"
           />
           <div className="flex items-center gap-1.5 mt-1.5">
             <span className="text-xs text-[#a9adbb] mr-1">Add emoji:</span>
@@ -644,10 +742,11 @@ export function UploadModal({
               <button
                 key={em}
                 type="button"
+                disabled={publishing}
                 onClick={() =>
                   setTitle((prev) => (prev.length + em.length <= 36 ? prev + em : prev))
                 }
-                className="bg-[#171a26] border border-[#2a2d3d] rounded-lg px-2.5 py-1 text-base hover:border-[#7c3aed]"
+                className="bg-[#171a26] border border-[#2a2d3d] rounded-lg px-2.5 py-1 text-base hover:border-[#7c3aed] disabled:opacity-60"
               >
                 {em}
               </button>
@@ -657,7 +756,8 @@ export function UploadModal({
         <select
           value={catIndex}
           onChange={(e) => setCatIndex(Number(e.target.value))}
-          className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3"
+          disabled={publishing}
+          className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3 disabled:opacity-60"
         >
           {CATS.map((c, idx) => (
             <option key={c.name} value={idx}>
@@ -668,8 +768,9 @@ export function UploadModal({
         <div className="flex gap-2">
           <button
             type="button"
+            disabled={publishing}
             onClick={() => setAspectRatio('9:16')}
-            className={`flex-1 rounded-[12px] py-2.5 text-sm font-semibold transition-colors ${
+            className={`flex-1 rounded-[12px] py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
               aspectRatio === '9:16'
                 ? 'bg-[#7c3aed] text-white'
                 : 'bg-[#171a26] border border-[#2a2d3d] text-[#a9adbb]'
@@ -679,8 +780,9 @@ export function UploadModal({
           </button>
           <button
             type="button"
+            disabled={publishing}
             onClick={() => setAspectRatio('16:9')}
-            className={`flex-1 rounded-[12px] py-2.5 text-sm font-semibold transition-colors ${
+            className={`flex-1 rounded-[12px] py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
               aspectRatio === '16:9'
                 ? 'bg-[#7c3aed] text-white'
                 : 'bg-[#171a26] border border-[#2a2d3d] text-[#a9adbb]'
@@ -703,10 +805,11 @@ export function UploadModal({
                 el.videoHeight > el.videoWidth ? '9:16' : '16:9';
               setAspectRatio(detected);
               setDuration(d);
+              const sizeMb = (fileSize / (1024 * 1024)).toFixed(1);
               setMessage(
-                d > 60.5
+                d > MAX_VIDEO_DURATION_SECONDS + 0.5
                   ? `Too long: ${Math.round(d)}s. Max is 60s.`
-                  : `Format ${detected} · Duration ${Math.round(d)}s ✓`
+                  : `Format ${detected} · ${Math.round(d)}s · ${sizeMb} MB ✓`
               );
             }}
             className={
@@ -717,13 +820,35 @@ export function UploadModal({
           />
         )}
 
+        {publishing && (
+          <div className="bg-[#171a26] border border-[#2a2d3d] rounded-[12px] p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs text-[#e2e4ec]">
+              <span>{progressStage || 'Processing…'}</span>
+              <span className="font-semibold tabular-nums">{progressPct}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-[#0f111a] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#7c3aed] transition-all duration-150"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelProcessing}
+              className="w-full bg-[#242838] hover:bg-[#2f3449] border border-[#3a3f55] rounded-[10px] py-2 text-xs font-semibold text-white transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
         <p className="text-[#a9adbb] text-sm">{message}</p>
         <button
           type="submit"
           disabled={publishing}
           className="w-full bg-[#7c3aed] rounded-[12px] py-3 font-semibold disabled:opacity-60"
         >
-          Publish
+          {publishing ? 'Processing…' : 'Publish'}
         </button>
       </form>
     </ModalShell>
@@ -905,15 +1030,20 @@ export function AdFormModal({
       im.src = objUrl;
     });
 
-    await onCreateOrder({
-      adv: adv.trim(),
-      text: text.trim(),
-      img: imgData,
-      amt,
-      phone: cleanPhone,
-      owner: creator.key,
-      vt: video.t,
-    });
+    try {
+      await onCreateOrder({
+        adv: adv.trim(),
+        text: text.trim(),
+        img: imgData,
+        amt,
+        phone: cleanPhone,
+        owner: creator.key,
+        vt: video.t,
+      });
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Failed to create ad order.');
+      setBusy(false);
+    }
   };
 
   return (
@@ -1132,11 +1262,23 @@ export function AdminPinModal({
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [busy, setBusy] = useState(false);
 
+  const onUnlockRef = useRef(onUnlock);
+  onUnlockRef.current = onUnlock;
+
   useEffect(() => {
     let active = true;
     api
       .adminStatus()
-      .then((res) => {
+      .then(async (res) => {
+        if (!active) return;
+        if (res.unlocked) {
+          try {
+            await onUnlockRef.current();
+            return;
+          } catch {
+            // fall through to PIN prompt if admin cookie was rejected
+          }
+        }
         if (!active) return;
         setNeedsClaim(!res.configured && !res.claimed);
       })
