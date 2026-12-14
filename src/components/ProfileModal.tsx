@@ -66,7 +66,9 @@ export function ProfileModal({
   const followingCount = creator.isMe ? state.f.length : 328;
 
   const creatorVideos = allVideos.filter((v) =>
-    typeof parsed === 'number' ? v.u === parsed : v.uname === parsed
+    typeof parsed === 'number'
+      ? v.u === parsed
+      : String(v.uname || v.u).toLowerCase() === parsed.toLowerCase()
   );
   const likedVideos = allVideos.filter((v) => state.l.includes(v.id));
 

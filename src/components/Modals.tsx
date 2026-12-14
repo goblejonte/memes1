@@ -584,11 +584,22 @@ export function UploadModal({
       }
     };
 
-    vid.onseeked = () => {
+    let started = false;
+    const runOnce = () => {
+      if (started) return;
+      started = true;
       vid.onseeked = null;
       void captureAndUpload();
     };
-    vid.currentTime = Math.min(0.5, duration / 2);
+
+    const targetTime = Math.min(0.5, duration / 2);
+    if (Math.abs(vid.currentTime - targetTime) < 0.05) {
+      runOnce();
+    } else {
+      vid.onseeked = runOnce;
+      setTimeout(runOnce, 500);
+      vid.currentTime = targetTime;
+    }
   };
 
   return (

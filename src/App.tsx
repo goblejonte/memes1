@@ -212,7 +212,7 @@ export default function App() {
   };
 
   const handleFollow = (creatorKey: string) => {
-    if (state.me && creatorKey === 'me:' + state.me) return;
+    if (state.me && creatorKey.toLowerCase() === ('me:' + state.me).toLowerCase()) return;
     const isAlreadyFollowing = state.f.includes(creatorKey);
     updateState((prev) => {
       const exists = prev.f.includes(creatorKey);
