@@ -11,15 +11,29 @@ import {
 
 export const MAX_INPUT_VIDEO_BYTES = 100 * 1024 * 1024; // 100 MB
 export const MAX_UPLOAD_VIDEO_BYTES = 10 * 1024 * 1024; // 10 MB
+export const SMALL_MP4_BYPASS_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_VIDEO_DURATION_SECONDS = 60;
+
 const MAX_SHORTER_SIDE_PX = 480;
 const TARGET_VIDEO_BITRATE = 1_000_000; // ~1 Mbps
 const TARGET_AUDIO_BITRATE = 96_000;
+
+const PROBE_TIMEOUT_MS = 12_000;
+const INIT_TIMEOUT_MS = 15_000;
+const STALL_TIMEOUT_MS = 20_000;
+const TOTAL_COMPRESS_TIMEOUT_MS = 90_000;
 
 export class VideoCompressionCanceledError extends Error {
   constructor(message = 'Video compression cancelled.') {
     super(message);
     this.name = 'VideoCompressionCanceledError';
+  }
+}
+
+class CompressionTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CompressionTimeoutError';
   }
 }
 
@@ -30,8 +44,22 @@ export interface PreparedVideoResult {
   notice?: string;
 }
 
+export interface ProbedVideoMetadata {
+  duration: number;
+  width: number;
+  height: number;
+}
+
 function normalizedMime(file: File): string {
   return (file.type || '').split(';')[0].trim().toLowerCase();
+}
+
+export function isMp4File(file: File): boolean {
+  const mime = normalizedMime(file);
+  if (mime === 'video/mp4' || mime === 'video/x-m4v') {
+    return true;
+  }
+  return !mime && /\.(mp4|m4v)$/i.test(file.name);
 }
 
 export function isOriginalUploadEligible(file: File): boolean {
@@ -72,6 +100,92 @@ export function isCancelError(err: unknown): boolean {
   );
 }
 
+function withStepTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  timeoutMessage: string,
+  signal?: AbortSignal
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new VideoCompressionCanceledError());
+      return;
+    }
+
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new VideoCompressionCanceledError());
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      reject(new CompressionTimeoutError(timeoutMessage));
+    }, ms);
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    promise.then(
+      (val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+export async function probeVideoMetadata(
+  file: File,
+  timeoutMs = 10_000
+): Promise<ProbedVideoMetadata | null> {
+  const input = new Input({
+    formats: ALL_FORMATS,
+    source: new BlobSource(file),
+  });
+
+  try {
+    const track = await withStepTimeout(
+      input.getPrimaryVideoTrack(),
+      timeoutMs,
+      'Timed out reading video metadata.'
+    );
+    if (!track) return null;
+
+    const [duration, width, height] = await withStepTimeout(
+      Promise.all([
+        input.computeDuration(),
+        track.getDisplayWidth(),
+        track.getDisplayHeight(),
+      ]),
+      timeoutMs,
+      'Timed out reading video duration.'
+    );
+
+    if (!Number.isFinite(duration) || duration <= 0 || width <= 0 || height <= 0) {
+      return null;
+    }
+    return { duration, width, height };
+  } catch {
+    return null;
+  } finally {
+    input.dispose();
+  }
+}
+
 function handleFallbackOrThrow(file: File, reason: string): PreparedVideoResult {
   if (isOriginalUploadEligible(file)) {
     return {
@@ -108,6 +222,17 @@ export async function prepareVideoForUpload(
     throw new Error('Original video must be 100 MB or smaller.');
   }
 
+  // Upload already-small MP4 files directly without re-encoding.
+  if (isMp4File(file) && file.size <= SMALL_MP4_BYPASS_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    return {
+      file: withCleanVideoMime(file),
+      compressed: false,
+      usedOriginal: true,
+      notice: `Small MP4 (${sizeMb} MB) — uploading without compression.`,
+    };
+  }
+
   if (!hasWebCodecsSupport()) {
     return handleFallbackOrThrow(
       file,
@@ -122,6 +247,7 @@ export async function prepareVideoForUpload(
 
   let conversion: Conversion | null = null;
   let abortedBySignal = false;
+  let timedOutReason: string | null = null;
 
   const abortHandler = () => {
     abortedBySignal = true;
@@ -132,21 +258,36 @@ export async function prepareVideoForUpload(
   signal?.addEventListener('abort', abortHandler, { once: true });
 
   try {
-    const videoTrack = await input.getPrimaryVideoTrack();
+    const videoTrack = await withStepTimeout(
+      input.getPrimaryVideoTrack(),
+      PROBE_TIMEOUT_MS,
+      'Timed out reading video track.',
+      signal
+    );
     if (!videoTrack) {
       return handleFallbackOrThrow(file, 'No readable video track found for compression.');
     }
 
-    const canDecodeVideo = await videoTrack.canDecode();
+    const canDecodeVideo = await withStepTimeout(
+      videoTrack.canDecode(),
+      PROBE_TIMEOUT_MS,
+      'Timed out checking video decoder.',
+      signal
+    );
     if (!canDecodeVideo) {
       return handleFallbackOrThrow(file, 'This browser cannot decode that video codec.');
     }
 
-    const [displayWidth, displayHeight, audioTracks] = await Promise.all([
-      videoTrack.getDisplayWidth(),
-      videoTrack.getDisplayHeight(),
-      input.getAudioTracks(),
-    ]);
+    const [displayWidth, displayHeight, audioTracks] = await withStepTimeout(
+      Promise.all([
+        videoTrack.getDisplayWidth(),
+        videoTrack.getDisplayHeight(),
+        input.getAudioTracks(),
+      ]),
+      PROBE_TIMEOUT_MS,
+      'Timed out inspecting video dimensions.',
+      signal
+    );
 
     if (signal?.aborted || abortedBySignal) {
       throw new VideoCompressionCanceledError();
@@ -169,27 +310,31 @@ export async function prepareVideoForUpload(
       target,
     });
 
-    conversion = await Conversion.init({
-      input,
-      output,
-      tracks: 'primary',
-      showWarnings: false,
-      video: {
-        codec: 'avc',
-        bitrate: TARGET_VIDEO_BITRATE,
-        forceTranscode: true,
-        // Bake any camera rotation/flip directly into output pixels so playback orientation stays upright.
-        allowTransformationMetadata: false,
-        ...resizeOptions,
-      },
-      audio: hasInputAudio
-        ? {
-            codec: 'aac',
-            bitrate: TARGET_AUDIO_BITRATE,
-            forceTranscode: true,
-          }
-        : undefined,
-    });
+    conversion = await withStepTimeout(
+      Conversion.init({
+        input,
+        output,
+        tracks: 'primary',
+        showWarnings: false,
+        video: {
+          codec: 'avc',
+          bitrate: TARGET_VIDEO_BITRATE,
+          forceTranscode: true,
+          allowTransformationMetadata: false,
+          ...resizeOptions,
+        },
+        audio: hasInputAudio
+          ? {
+              codec: 'aac',
+              bitrate: TARGET_AUDIO_BITRATE,
+              forceTranscode: true,
+            }
+          : undefined,
+      }),
+      INIT_TIMEOUT_MS,
+      'Timed out initializing video compressor.',
+      signal
+    );
 
     if (signal?.aborted || abortedBySignal) {
       await conversion.cancel();
@@ -206,11 +351,60 @@ export async function prepareVideoForUpload(
       );
     }
 
-    conversion.onProgress = (progress) => {
-      onProgress?.(Math.min(1, Math.max(0, progress)));
-    };
+    await new Promise<void>((resolve, reject) => {
+      const activeConversion = conversion!;
+      let settled = false;
+      let stallTimer: ReturnType<typeof setTimeout> | null = null;
+      let totalTimer: ReturnType<typeof setTimeout> | null = null;
 
-    await conversion.execute();
+      const clearTimers = () => {
+        if (stallTimer) clearTimeout(stallTimer);
+        if (totalTimer) clearTimeout(totalTimer);
+      };
+
+      const failWithTimeout = (reason: string) => {
+        if (settled) return;
+        settled = true;
+        timedOutReason = reason;
+        clearTimers();
+        void activeConversion.cancel().catch(() => {});
+        reject(new CompressionTimeoutError(reason));
+      };
+
+      const resetStallTimer = () => {
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => {
+          failWithTimeout('Video compression stalled in this browser.');
+        }, STALL_TIMEOUT_MS);
+      };
+
+      totalTimer = setTimeout(() => {
+        failWithTimeout('Video compression timed out.');
+      }, TOTAL_COMPRESS_TIMEOUT_MS);
+
+      resetStallTimer();
+
+      activeConversion.onProgress = (progress) => {
+        if (settled) return;
+        resetStallTimer();
+        onProgress?.(Math.min(1, Math.max(0, progress)));
+      };
+
+      activeConversion.execute().then(
+        () => {
+          if (settled) return;
+          settled = true;
+          clearTimers();
+          resolve();
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          clearTimers();
+          reject(err);
+        }
+      );
+    });
 
     if (signal?.aborted || abortedBySignal) {
       throw new VideoCompressionCanceledError();
@@ -255,6 +449,12 @@ export async function prepareVideoForUpload(
       usedOriginal: false,
     };
   } catch (err) {
+    if (timedOutReason) {
+      return handleFallbackOrThrow(file, timedOutReason);
+    }
+    if (err instanceof CompressionTimeoutError) {
+      return handleFallbackOrThrow(file, err.message);
+    }
     if (signal?.aborted || abortedBySignal || isCancelError(err)) {
       throw new VideoCompressionCanceledError();
     }

@@ -143,8 +143,17 @@ export const api = {
     return new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       let settled = false;
+      let stallTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearTimers = () => {
+        if (stallTimer) {
+          clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
 
       const cleanup = () => {
+        clearTimers();
         signal?.removeEventListener('abort', onAbort);
       };
 
@@ -153,6 +162,15 @@ export const api = {
         settled = true;
         cleanup();
         reject(err);
+      };
+
+      const resetStallTimer = () => {
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => {
+          if (settled) return;
+          xhr.abort();
+          fail(new Error('Upload stalled for too long. Please check your connection and try again.'));
+        }, 35_000);
       };
 
       const onAbort = () => {
@@ -164,6 +182,7 @@ export const api = {
 
       xhr.open('POST', '/api/media/upload', true);
       xhr.withCredentials = true;
+      xhr.timeout = 90_000;
       xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
       xhr.setRequestHeader('x-visitor-id', getVisitorId());
       xhr.setRequestHeader('X-Requested-With', 'fetch');
@@ -171,10 +190,17 @@ export const api = {
         xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
       }
 
+      resetStallTimer();
+
       xhr.upload.onprogress = (ev) => {
+        resetStallTimer();
         if (ev.lengthComputable && ev.total > 0) {
           options?.onProgress?.(Math.min(1, Math.max(0, ev.loaded / ev.total)));
         }
+      };
+
+      xhr.ontimeout = () => {
+        fail(new Error('Video upload timed out. Please check your connection and try again.'));
       };
 
       xhr.onload = () => {
@@ -190,8 +216,12 @@ export const api = {
           cleanup();
           options?.onProgress?.(1);
           resolve(data.url);
+        } else if (xhr.status === 401) {
+          fail(new Error(data.error || 'Please log in again before uploading.'));
+        } else if (xhr.status === 413) {
+          fail(new Error(data.error || 'Video must be 10 MB or smaller.'));
         } else {
-          fail(new Error(data.error || `Media upload failed (${xhr.status}).`));
+          fail(new Error(data.error || `Media upload failed (${xhr.status || 'network error'}).`));
         }
       };
 
@@ -207,7 +237,7 @@ export const api = {
     });
   },
 
-  publishVideo: (
+  publishVideo: async (
     payload: {
       title: string;
       cat: number;
@@ -217,12 +247,37 @@ export const api = {
       thumbDataUrl?: string;
     },
     signal?: AbortSignal
-  ) =>
-    apiFetch<{ video: VideoItem; notification: AppNotification }>('/api/videos', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      signal,
-    }),
+  ) => {
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onExternalAbort = () => controller.abort();
+    if (signal?.aborted) {
+      throw new DOMException('Upload cancelled.', 'AbortError');
+    }
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30_000);
+
+    try {
+      return await apiFetch<{ video: VideoItem; notification: AppNotification }>('/api/videos', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (timedOut && !signal?.aborted) {
+        throw new Error('Publishing video timed out. Please try again.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onExternalAbort);
+    }
+  },
 
   recordView: (videoId: number) =>
     apiFetch<{ ok: boolean }>(`/api/videos/${videoId}/view`, { method: 'POST' }),

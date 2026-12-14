@@ -35,6 +35,7 @@ const IMAGE_MIME_TO_EXT: Record<string, string> = {
 
 const VIDEO_MIME_TO_EXT: Record<string, string> = {
   'video/mp4': '.mp4',
+  'video/x-m4v': '.mp4',
   'video/webm': '.webm',
   'video/quicktime': '.mov',
   'video/ogg': '.ogv',
@@ -879,15 +880,28 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
+  if (path === '/api/health' && method === 'GET') {
+    return jsonResponse({ ok: true });
+  }
+
+  if (!env.DB) {
+    return jsonResponse(
+      { error: 'Cloudflare D1 binding (DB) is not configured on this Worker.' },
+      500
+    );
+  }
+  if (!env.UPLOADS_KV) {
+    return jsonResponse(
+      { error: 'Cloudflare Workers KV binding (UPLOADS_KV) is not configured on this Worker.' },
+      500
+    );
+  }
+
   if (
     (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') &&
     !verifyMutationCsrf(request)
   ) {
     return jsonResponse({ error: 'Invalid request origin.' }, 403);
-  }
-
-  if (path === '/api/health' && method === 'GET') {
-    return jsonResponse({ ok: true });
   }
 
   if (path === '/api/bootstrap' && method === 'GET') {
@@ -920,7 +934,12 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       );
     }
 
-    const buf = await request.arrayBuffer();
+    let buf: ArrayBuffer;
+    try {
+      buf = await request.arrayBuffer();
+    } catch {
+      return jsonResponse({ error: 'Upload stream interrupted before completion.' }, 400);
+    }
     if (buf.byteLength === 0) {
       return jsonResponse({ error: 'Empty media file.' }, 400);
     }
@@ -1220,17 +1239,24 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext): Pro
       }
 
       let kvVideoMeta: UploadMetadata | null = null;
-      try {
-        const kvCheck = await env.UPLOADS_KV.getWithMetadata<UploadMetadata>(
-          `uploads/${safeVideoName}`,
-          'stream'
-        );
-        if (kvCheck.value) {
-          await kvCheck.value.cancel().catch(() => {});
-          kvVideoMeta = kvCheck.metadata;
+      const retryDelays = [0, 250, 600];
+      for (const delay of retryDelays) {
+        if (delay > 0) {
+          await new Promise((r) => setTimeout(r, delay));
         }
-      } catch (err) {
-        throw toKvLimitError(err, 'read');
+        try {
+          const kvCheck = await env.UPLOADS_KV.getWithMetadata<UploadMetadata>(
+            `uploads/${safeVideoName}`,
+            'stream'
+          );
+          if (kvCheck.value) {
+            await kvCheck.value.cancel().catch(() => {});
+            kvVideoMeta = kvCheck.metadata;
+            break;
+          }
+        } catch (err) {
+          throw toKvLimitError(err, 'read');
+        }
       }
       if (!kvVideoMeta || !kvVideoMeta.contentType?.startsWith('video/')) {
         return jsonResponse({ error: 'Uploaded video file not found or invalid type.' }, 400);

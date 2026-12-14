@@ -14,6 +14,7 @@ import {
   MAX_INPUT_VIDEO_BYTES,
   MAX_VIDEO_DURATION_SECONDS,
   prepareVideoForUpload,
+  probeVideoMetadata,
 } from '../lib/videoCompress';
 import { AdOrder, AppNotification, AppState, ModalState, VideoItem } from '../types';
 import { AvatarDisplay, isImageAvatar, processAvatarFile } from './AvatarDisplay';
@@ -516,6 +517,56 @@ export function AuthModal({
 /* 6. Upload Modal — Short Title + Emojis, No Description */
 const QUICK_EMOJIS = ['😂', '🤣', '😎', '🔥', '💀', '😭'];
 
+async function captureThumbnailFromVideo(
+  vid: HTMLVideoElement | null,
+  duration: number,
+  canUsePreview: boolean
+): Promise<string | undefined> {
+  if (!vid || !canUsePreview || vid.readyState < 1) {
+    return undefined;
+  }
+
+  try {
+    const targetTime = Math.min(0.5, Math.max(0, duration / 2));
+    if (Math.abs(vid.currentTime - targetTime) >= 0.05) {
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          vid.onseeked = null;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 700);
+        vid.onseeked = finish;
+        try {
+          vid.currentTime = targetTime;
+        } catch {
+          finish();
+        }
+      });
+    }
+
+    const vw = vid.videoWidth;
+    const vh = vid.videoHeight;
+    if (!vw || !vh) return undefined;
+
+    const maxSide = 480;
+    const scale = Math.min(1, maxSide / Math.max(vw, vh));
+    const c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(vw * scale));
+    c.height = Math.max(2, Math.round(vh * scale));
+    const ctx = c.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(vid, 0, 0, c.width, c.height);
+    const dataUrl = c.toDataURL('image/jpeg', 0.72);
+    return dataUrl.startsWith('data:image/') ? dataUrl : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function UploadModal({
   onClose,
   onPublish,
@@ -532,15 +583,27 @@ export function UploadModal({
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [fileSize, setFileSize] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [metaStatus, setMetaStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [previewPlayable, setPreviewPlayable] = useState(true);
+  const [hasError, setHasError] = useState(false);
   const [message, setMessage] = useState(
-    'Supports 9:16 & 16:9 · Max 60s · Up to 100 MB (compressed to ≤ 10 MB MP4).'
+    'Supports 9:16 & 16:9 · Max 60s · Up to 100 MB (small MP4 uploads fast; larger clips compress to ≤ 10 MB).'
   );
   const [publishing, setPublishing] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressStage, setProgressStage] = useState('');
 
   const previewRef = useRef<HTMLVideoElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const metaProbeIdRef = useRef(0);
+  const metaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scrollStatusIntoView = () => {
+    setTimeout(() => {
+      statusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 30);
+  };
 
   useEffect(() => {
     return () => {
@@ -552,22 +615,96 @@ export function UploadModal({
 
   useEffect(() => {
     return () => {
+      if (metaTimerRef.current) clearTimeout(metaTimerRef.current);
       abortRef.current?.abort();
     };
   }, []);
 
+  const applyResolvedMetadata = (
+    probeId: number,
+    d: number,
+    w: number,
+    h: number,
+    bytes: number,
+    previewOk: boolean
+  ) => {
+    if (probeId !== metaProbeIdRef.current) return;
+    if (metaTimerRef.current) {
+      clearTimeout(metaTimerRef.current);
+      metaTimerRef.current = null;
+    }
+    const detected: '9:16' | '16:9' = h > w ? '9:16' : '16:9';
+    setAspectRatio(detected);
+    setDuration(d);
+    setPreviewPlayable(previewOk);
+    setMetaStatus('ready');
+    const sizeMb = (bytes / (1024 * 1024)).toFixed(1);
+    if (d > MAX_VIDEO_DURATION_SECONDS + 0.5) {
+      setHasError(true);
+      setMessage(`Too long: ${Math.round(d)}s. Max is 60s.`);
+    } else {
+      setHasError(false);
+      setMessage(
+        previewOk
+          ? `Format ${detected} · ${Math.round(d)}s · ${sizeMb} MB ✓`
+          : `Format ${detected} · ${Math.round(d)}s · ${sizeMb} MB ✓ (preview unavailable, will convert to MP4)`
+      );
+    }
+  };
+
+  const runFallbackMetadataProbe = async (file: File, probeId: number, previewOk: boolean) => {
+    const meta = await probeVideoMetadata(file, 10_000);
+    if (probeId !== metaProbeIdRef.current) return;
+    if (metaTimerRef.current) {
+      clearTimeout(metaTimerRef.current);
+      metaTimerRef.current = null;
+    }
+    if (meta) {
+      applyResolvedMetadata(probeId, meta.duration, meta.width, meta.height, file.size, previewOk);
+    } else {
+      setMetaStatus('error');
+      setDuration(0);
+      setHasError(true);
+      setMessage('Could not read video duration or format. Please pick an MP4, MOV, or WebM video.');
+      scrollStatusIntoView();
+    }
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    metaProbeIdRef.current += 1;
+    const probeId = metaProbeIdRef.current;
+    if (metaTimerRef.current) {
+      clearTimeout(metaTimerRef.current);
+      metaTimerRef.current = null;
+    }
+
     const isVideo =
-      file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogv|mkv)$/i.test(file.name);
+      file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogv|mkv|3gp)$/i.test(file.name);
     if (!isVideo) {
       setSelectedFile(null);
       setVideoUrl(null);
       setFileSize(0);
       setDuration(0);
+      setMetaStatus('error');
+      setHasError(true);
       setMessage('Video files only (MP4, MOV, WebM).');
       e.target.value = '';
+      scrollStatusIntoView();
+      return;
+    }
+    if (file.size <= 0) {
+      setSelectedFile(null);
+      setVideoUrl(null);
+      setFileSize(0);
+      setDuration(0);
+      setMetaStatus('error');
+      setHasError(true);
+      setMessage('Selected video file is empty.');
+      e.target.value = '';
+      scrollStatusIntoView();
       return;
     }
     if (file.size > MAX_INPUT_VIDEO_BYTES) {
@@ -575,18 +712,31 @@ export function UploadModal({
       setVideoUrl(null);
       setFileSize(0);
       setDuration(0);
+      setMetaStatus('error');
+      setHasError(true);
       setMessage('Original video must be 100 MB or smaller.');
       e.target.value = '';
+      scrollStatusIntoView();
       return;
     }
+
     const url = URL.createObjectURL(file);
     setSelectedFile(file);
     setVideoUrl(url);
     setFileSize(file.size);
     setDuration(0);
+    setMetaStatus('loading');
+    setPreviewPlayable(true);
+    setHasError(false);
     setProgressPct(0);
     setProgressStage('');
     setMessage('Checking video...');
+
+    // Timeout fallback in case <video> metadata never fires on mobile/desktop.
+    metaTimerRef.current = setTimeout(() => {
+      if (probeId !== metaProbeIdRef.current) return;
+      void runFallbackMetadataProbe(file, probeId, false);
+    }, 6_000);
   };
 
   const handleCancelProcessing = () => {
@@ -598,47 +748,67 @@ export function UploadModal({
     e.preventDefault();
     if (publishing) return;
 
-    const vid = previewRef.current;
-    if (!selectedFile || !videoUrl || !vid || !duration) {
+    if (!selectedFile || !videoUrl) {
+      setHasError(true);
+      setMessage('Choose a video file first.');
+      scrollStatusIntoView();
+      return;
+    }
+    if (metaStatus === 'loading') {
+      setHasError(true);
+      setMessage('Still checking video details — please wait a second and tap Publish again.');
+      scrollStatusIntoView();
+      return;
+    }
+    if (metaStatus === 'error' || !duration || !Number.isFinite(duration)) {
+      setHasError(true);
       setMessage('Choose a valid video first.');
+      scrollStatusIntoView();
       return;
     }
     if (duration > MAX_VIDEO_DURATION_SECONDS + 0.5) {
+      setHasError(true);
       setMessage('Video exceeds 60 seconds.');
+      scrollStatusIntoView();
       return;
     }
     if (fileSize > MAX_INPUT_VIDEO_BYTES) {
+      setHasError(true);
       setMessage('Original video must be 100 MB or smaller.');
+      scrollStatusIntoView();
       return;
     }
     if (!title.trim()) {
+      setHasError(true);
       setMessage('Add a short funny title + emoji.');
+      scrollStatusIntoView();
       return;
     }
 
     const controller = new AbortController();
     abortRef.current = controller;
     setPublishing(true);
-    setProgressPct(0);
-    setProgressStage('Compressing video (H.264/AAC MP4)…');
+    setHasError(false);
+    setProgressPct(2);
+    setProgressStage('Preparing video…');
     setMessage('Preparing video in browser…');
+    scrollStatusIntoView();
 
-    const captureCompressAndUpload = async () => {
+    void (async () => {
       try {
-        const c = document.createElement('canvas');
-        c.width = 640;
-        c.height = 280;
-        const ctx = c.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(vid, 0, 0, 640, 280);
-        }
-        const thumbDataUrl = c.toDataURL('image/jpeg', 0.7);
+        setProgressStage('Capturing thumbnail…');
+        setProgressPct(4);
+        const thumbDataUrl = await captureThumbnailFromVideo(
+          previewRef.current,
+          duration,
+          previewPlayable
+        );
 
         const prepared = await prepareVideoForUpload(selectedFile, {
           signal: controller.signal,
           onProgress: (p) => {
             setProgressStage('Compressing video…');
-            setProgressPct(Math.round(p * 70));
+            setProgressPct(Math.max(5, Math.round(5 + p * 65)));
           },
         });
 
@@ -649,8 +819,8 @@ export function UploadModal({
           setMessage(`Compressed to ${uploadMb} MB MP4. Uploading…`);
         }
 
-        const basePct = prepared.compressed ? 70 : 0;
-        const spanPct = prepared.compressed ? 25 : 95;
+        const basePct = prepared.compressed ? 70 : 10;
+        const spanPct = prepared.compressed ? 25 : 85;
         setProgressStage(`Uploading (${uploadMb} MB)…`);
         setProgressPct(basePct);
 
@@ -661,8 +831,9 @@ export function UploadModal({
           },
         });
 
-        setProgressStage('Publishing…');
+        setProgressStage('Publishing to feed…');
         setProgressPct(98);
+        setMessage('Saving video post…');
 
         const published = await api.publishVideo(
           {
@@ -685,29 +856,15 @@ export function UploadModal({
         setProgressPct(0);
         setProgressStage('');
         if (isCancelError(err)) {
+          setHasError(false);
           setMessage('Upload cancelled.');
         } else {
+          setHasError(true);
           setMessage(err instanceof Error ? err.message : 'Upload failed.');
         }
+        scrollStatusIntoView();
       }
-    };
-
-    let started = false;
-    const runOnce = () => {
-      if (started) return;
-      started = true;
-      vid.onseeked = null;
-      void captureCompressAndUpload();
-    };
-
-    const targetTime = Math.min(0.5, duration / 2);
-    if (Math.abs(vid.currentTime - targetTime) < 0.05) {
-      runOnce();
-    } else {
-      vid.onseeked = runOnce;
-      setTimeout(runOnce, 500);
-      vid.currentTime = targetTime;
-    }
+    })();
   };
 
   return (
@@ -722,7 +879,7 @@ export function UploadModal({
       <form onSubmit={handlePublish} className="space-y-2.5">
         <input
           type="file"
-          accept="video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-m4v,video/*"
+          accept="video/*,.mp4,.mov,.webm,.m4v,.ogv,.mkv"
           onChange={handleFileChange}
           disabled={publishing}
           className="w-full bg-[#171a26] border border-[#2a2d3d] rounded-[12px] text-white p-3 disabled:opacity-60"
@@ -792,25 +949,38 @@ export function UploadModal({
           </button>
         </div>
 
-        {videoUrl && (
+        {videoUrl && previewPlayable && (
           <video
+            key={videoUrl}
             ref={previewRef}
             src={videoUrl}
             controls
             playsInline
+            muted
+            preload="metadata"
             onLoadedMetadata={(e) => {
               const el = e.currentTarget;
               const d = el.duration;
-              const detected: '9:16' | '16:9' =
-                el.videoHeight > el.videoWidth ? '9:16' : '16:9';
-              setAspectRatio(detected);
-              setDuration(d);
-              const sizeMb = (fileSize / (1024 * 1024)).toFixed(1);
-              setMessage(
-                d > MAX_VIDEO_DURATION_SECONDS + 0.5
-                  ? `Too long: ${Math.round(d)}s. Max is 60s.`
-                  : `Format ${detected} · ${Math.round(d)}s · ${sizeMb} MB ✓`
-              );
+              const probeId = metaProbeIdRef.current;
+              if (Number.isFinite(d) && d > 0 && el.videoWidth > 0 && el.videoHeight > 0) {
+                applyResolvedMetadata(
+                  probeId,
+                  d,
+                  el.videoWidth,
+                  el.videoHeight,
+                  fileSize,
+                  true
+                );
+              } else if (selectedFile) {
+                void runFallbackMetadataProbe(selectedFile, probeId, true);
+              }
+            }}
+            onError={() => {
+              const probeId = metaProbeIdRef.current;
+              setPreviewPlayable(false);
+              if (selectedFile) {
+                void runFallbackMetadataProbe(selectedFile, probeId, false);
+              }
             }}
             className={
               aspectRatio === '9:16'
@@ -820,35 +990,47 @@ export function UploadModal({
           />
         )}
 
-        {publishing && (
-          <div className="bg-[#171a26] border border-[#2a2d3d] rounded-[12px] p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs text-[#e2e4ec]">
-              <span>{progressStage || 'Processing…'}</span>
-              <span className="font-semibold tabular-nums">{progressPct}%</span>
+        <div ref={statusRef} className="space-y-2">
+          {publishing && (
+            <div className="bg-[#171a26] border border-[#2a2d3d] rounded-[12px] p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#e2e4ec]">
+                <span>{progressStage || 'Processing…'}</span>
+                <span className="font-semibold tabular-nums">{progressPct}%</span>
+              </div>
+              <div className="w-full h-2.5 bg-[#0f111a] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#7c3aed] transition-all duration-150"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelProcessing}
+                className="w-full bg-[#242838] hover:bg-[#2f3449] border border-[#3a3f55] rounded-[10px] py-2 text-xs font-semibold text-white transition-colors"
+              >
+                Cancel
+              </button>
             </div>
-            <div className="w-full h-2.5 bg-[#0f111a] rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#7c3aed] transition-all duration-150"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={handleCancelProcessing}
-              className="w-full bg-[#242838] hover:bg-[#2f3449] border border-[#3a3f55] rounded-[10px] py-2 text-xs font-semibold text-white transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
+          )}
 
-        <p className="text-[#a9adbb] text-sm">{message}</p>
+          <p
+            role={hasError ? 'alert' : undefined}
+            className={
+              hasError
+                ? 'text-[#f87171] bg-[#2a1215] border border-[#f87171]/40 rounded-[10px] px-3 py-2 text-sm font-medium'
+                : 'text-[#a9adbb] text-sm'
+            }
+          >
+            {message}
+          </p>
+        </div>
+
         <button
           type="submit"
-          disabled={publishing}
+          disabled={publishing || metaStatus === 'loading'}
           className="w-full bg-[#7c3aed] rounded-[12px] py-3 font-semibold disabled:opacity-60"
         >
-          {publishing ? 'Processing…' : 'Publish'}
+          {publishing ? 'Processing…' : metaStatus === 'loading' ? 'Checking video…' : 'Publish'}
         </button>
       </form>
     </ModalShell>
